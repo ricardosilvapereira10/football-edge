@@ -33,11 +33,9 @@ jobs:
           import json
           import time
           import urllib.request
-          import urllib.error
           from datetime import datetime, timezone
 
           token = os.environ["FOOTBALL_DATA_TOKEN"]
-
           competicoes = ["PL", "PD", "SA", "BL1", "FL1", "PPL"]
 
           hoje = datetime.now(timezone.utc)
@@ -159,11 +157,9 @@ jobs:
           import gzip
           import time
           import urllib.request
-          import urllib.error
           from datetime import datetime, timezone
 
           chave = os.environ["MOVIODDS_API_KEY"]
-
           url = "https://moviodds.com/odds?sport=soccer"
 
           dados = None
@@ -185,8 +181,8 @@ jobs:
                       conteudo = resposta.read()
 
                       if resposta.headers.get(
-                          "Content-Encoding"
-                      ) == "gzip":
+                          "Content-Encoding", ""
+                      ).lower() == "gzip":
                           conteudo = gzip.decompress(conteudo)
 
                   dados = json.loads(conteudo)
@@ -206,7 +202,10 @@ jobs:
                   break
 
               except Exception as erro:
-                  print("Tentativa", tentativa + 1, "falhou:", str(erro))
+                  print(
+                      "Tentativa", tentativa + 1,
+                      "falhou:", str(erro)
+                  )
 
                   if tentativa == 2:
                       raise
@@ -215,52 +214,23 @@ jobs:
 
           jogos = dados.get("matches", [])
 
-          # Guardar apenas os mercados necessários:
-          # dupla hipótese e golos, linha 1.5.
+          # Fase de diagnóstico:
+          # guardar todas as cotações dos jogos reais,
+          # para identificar os grupos de mercados disponíveis.
+
           mercados = []
 
           for jogo in jogos:
               if jogo.get("in_play"):
                   continue
 
-              cotacoes = []
+              if jogo.get("virtual") is True:
+                  continue
 
-              for cotacao in jogo.get("quotes", []):
-                  grupo = str(
-                      cotacao.get("group_name", "")
-                  ).lower()
-
-                  linha = str(
-                      cotacao.get("line", "")
-                  ).replace(",", ".")
-
-                  dupla = "double chance" in grupo
-
-                  mais_menos = (
-                      "over/under" in grupo
-                      or "total goals" in grupo
-                      or "goals over" in grupo
-                  )
-
-                  linha_15 = (
-                      linha == "1.5"
-                      or "1.5" in str(cotacao.get("label", ""))
-                  )
-
-                  if dupla or (mais_menos and linha_15):
-                      cotacoes.append(cotacao)
+              cotacoes = jogo.get("quotes", [])
 
               if cotacoes:
-                  mercados.append({
-                      **jogo,
-                      "quotes": cotacoes
-                  })
-
-          if not mercados:
-              raise RuntimeError(
-                  "Não foram encontrados mercados de dupla hipótese "
-                  "ou Mais/Menos 1.5. Não foi atualizado odds.json."
-              )
+                  mercados.append(jogo)
 
           resultado = {
               "updatedAt": datetime.now(timezone.utc).isoformat(),
@@ -281,10 +251,9 @@ jobs:
                   separators=(",", ":")
               )
 
-          print("Jogos com mercados relevantes:", len(mercados))
+          print("Jogos reais com cotações:", len(mercados))
           print("Ficheiro data/odds.json criado.")
           PY
-
 
       - name: Resumo dos mercados MoviOdds
         run: |
@@ -297,23 +266,38 @@ jobs:
 
           groups = defaultdict(set)
 
-   for match in data.get("matches", []):
-    print("\nJOGO:", match.get("home"), "-", match.get("away"))
-    print("TOTAL DE MERCADOS:", match.get("market_count"))
-    print("GRUPOS:", match.get("group_status", {}).keys())
+          print("\n===== AMOSTRA DE JOGOS =====")
 
-    for quote in match.get("quotes", []):
-                  group_id = quote.get("group_id", "?")
+          for match in data.get("matches", [])[:10]:
+              print(
+                  match.get("home"),
+                  "-",
+                  match.get("away"),
+                  "|",
+                  match.get("league"),
+                  "| virtual:",
+                  match.get("virtual")
+              )
+
+          for match in data.get("matches", []):
+              for quote in match.get("quotes", []):
+                  group_id = str(quote.get("group_id", "?"))
                   group_name = quote.get("group_name", "?")
                   label = quote.get("label", "")
                   n2 = quote.get("n2", "")
-                  groups[(group_id, group_name)].add(f"{n2} - {label}")
+                  odds = quote.get("odds_dec", "")
+
+                  groups[(group_id, group_name)].add(
+                      f"{n2} - {label} - odd: {odds}"
+                  )
 
           print("\n===== MERCADOS ENCONTRADOS =====")
+
           for (group_id, group_name), labels in sorted(groups.items()):
               print(f"\nGrupo {group_id}: {group_name}")
-              for label in sorted(labels):
-                  print(f"  - {label}")
+
+              for label in sorted(labels)[:8]:
+                  print("  -", label)
 
           print("\n===== TOTAL DE GRUPOS =====")
           print(len(groups))
@@ -331,4 +315,3 @@ jobs:
           git pull --rebase origin main
 
           git push origin main
-
