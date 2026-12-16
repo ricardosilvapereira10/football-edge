@@ -26,20 +26,25 @@ jobs:
           import json
           import urllib.request
           import urllib.error
-          from datetime import date, datetime, timezone
+          from datetime import datetime, timezone
 
           token = os.environ["FOOTBALL_DATA_TOKEN"]
+
           ligas = ["PL", "PD", "SA", "BL1", "FL1", "PPL"]
 
-          hoje = date.today()
-
-          # A época começa no ano civil em que se inicia.
+          hoje = datetime.now(timezone.utc).date()
           epoca = hoje.year if hoje.month >= 7 else hoje.year - 1
 
           resultados = {}
           erros = {}
 
+          print("================================")
+          print("FOOTBALL EDGE - RECOLHA DE DADOS")
+          print(f"Época: {epoca}")
+          print("================================")
+
           for liga in ligas:
+
               url = (
                   f"https://api.football-data.org/v4/competitions/"
                   f"{liga}/matches?season={epoca}"
@@ -54,20 +59,66 @@ jobs:
                   with urllib.request.urlopen(pedido, timeout=45) as resposta:
                       dados = json.loads(resposta.read())
 
+                  jogos = dados.get("matches", [])
+
+                  if not jogos:
+                      raise RuntimeError("A API devolveu zero jogos.")
+
                   resultados[liga] = dados
-                  quantidade = len(dados.get("matches", []))
-                  print(f"{liga}: OK - {quantidade} jogos")
+
+                  datas = sorted(
+                      jogo.get("utcDate", "")[:10]
+                      for jogo in jogos
+                      if jogo.get("utcDate")
+                  )
+
+                  total = len(jogos)
+
+                  terminados = sum(
+                      1 for jogo in jogos
+                      if jogo.get("status") == "FINISHED"
+                  )
+
+                  primeira_data = datas[0] if datas else "Sem data"
+                  ultima_data = datas[-1] if datas else "Sem data"
+
+                  print("")
+                  print(f"{liga}: OK")
+                  print(f"Total de jogos: {total}")
+                  print(f"Jogos terminados: {terminados}")
+                  print(f"Primeiro jogo: {primeira_data}")
+                  print(f"Último jogo: {ultima_data}")
 
               except urllib.error.HTTPError as erro:
                   erros[liga] = f"Erro HTTP {erro.code}"
-                  print(f"{liga}: erro HTTP {erro.code}")
+                  print(f"{liga}: ERRO HTTP {erro.code}")
 
               except Exception as erro:
                   erros[liga] = str(erro)
-                  print(f"{liga}: erro na consulta")
+                  print(f"{liga}: ERRO - {erro}")
 
-          if not resultados:
-              raise RuntimeError("Não foi possível obter jogos.")
+          print("")
+          print("================================")
+          print("RESUMO DA RECOLHA")
+          print("================================")
+
+          print(f"Ligas obtidas: {len(resultados)} de 6")
+
+          if erros:
+              print("Erros encontrados:")
+              for liga, erro in erros.items():
+                  print(f"{liga}: {erro}")
+
+              raise RuntimeError(
+                  "Recolha incompleta. O ficheiro anterior foi preservado."
+              )
+
+          total_geral = sum(
+              len(dados.get("matches", []))
+              for dados in resultados.values()
+          )
+
+          print(f"Total geral de jogos: {total_geral}")
 
           os.makedirs("data", exist_ok=True)
 
@@ -75,10 +126,15 @@ jobs:
               "updatedAt": datetime.now(timezone.utc).isoformat(),
               "season": epoca,
               "competitions": resultados,
-              "errors": erros
+              "errors": {}
           }
 
-          with open("data/matches.json", "w", encoding="utf-8") as ficheiro:
+          with open(
+              "data/matches.json",
+              "w",
+              encoding="utf-8"
+          ) as ficheiro:
+
               json.dump(
                   dados_finais,
                   ficheiro,
@@ -86,14 +142,17 @@ jobs:
                   indent=2
               )
 
-          print(f"Época {epoca}: recolha concluída.")
-          print(f"Ligas obtidas: {len(resultados)} de 6.")
+          print("")
+          print("Ficheiro matches.json atualizado com sucesso.")
           PY
 
       - name: Guardar dados no repositório
         run: |
           git config user.name "Football Edge Bot"
           git config user.email "actions@github.com"
+
           git add data/matches.json
+
           git diff --cached --quiet || git commit -m "Atualizar histórico da época"
+
           git push
