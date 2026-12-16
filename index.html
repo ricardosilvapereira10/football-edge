@@ -3,327 +3,392 @@
 <html lang="pt">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#090d18">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090d12">
 <title>Football Edge</title>
-
 <style>
 *{box-sizing:border-box}
-body{
-  margin:0;background:#090d18;color:#f4f6fb;
-  font-family:Arial,sans-serif;padding:22px;
-  padding-bottom:25px
-}
-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:28px}
-.logo{font-size:23px;font-weight:800;letter-spacing:-1px}
-.logo span{color:#55e6a5}
-.status{font-size:10px;color:#55e6a5;background:#123326;padding:8px 10px;border-radius:20px}
-h1{font-size:27px;margin:0 0 7px}
-.subtitle{color:#8993a8;font-size:13px;margin-bottom:24px}
-.section{font-size:16px;margin:25px 0 13px;font-weight:bold}
-.card{background:#121a2a;border:1px solid #202b40;border-radius:15px;padding:17px;margin-bottom:12px}
-.label{font-size:11px;color:#8993a8;text-transform:uppercase;letter-spacing:1px}
-.value{font-size:25px;font-weight:bold;margin-top:8px}
-.green{color:#55e6a5}
-.muted{color:#8993a8;font-size:12px;line-height:1.5}
-.match-card{background:#121a2a;border:1px solid #202b40;border-radius:15px;padding:15px;margin-bottom:10px}
-.league{font-size:11px;color:#8993a8;margin-bottom:12px}
-.match{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.teams{font-weight:bold;font-size:14px;line-height:1.5}
-.match-info{text-align:right;white-space:nowrap}
-.match-time{font-size:13px;color:#55e6a5;font-weight:bold}
-.match-state{font-size:10px;color:#8993a8;margin-top:5px}
-.score{font-size:17px;font-weight:bold;color:#fff}
-.tag{font-size:10px;background:#26334a;color:#c3cee2;padding:6px 9px;border-radius:7px}
-button{background:#55e6a5;border:0;border-radius:10px;padding:13px;color:#07130d;font-weight:bold;width:100%;margin-top:10px;font-size:14px}
-button:disabled{opacity:.6}
-footer{text-align:center;color:#657087;font-size:11px;margin:30px 0 12px}
-nav{display:flex;justify-content:space-around;border-top:1px solid #202b40;padding:17px 0;margin-top:25px;color:#8993a8;font-size:12px}
-.empty{text-align:center;padding:18px 8px;color:#8993a8;font-size:13px;line-height:1.6}
-.error{color:#ff8585}
-.updated{margin-top:9px;font-size:10px;color:#657087}
+body{margin:0;background:#090d12;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:25px 20px 15px}
+.logo{font-size:25px;font-weight:900;letter-spacing:1px}
+.logo span{color:#39df91}
+.sub{color:#8995a5;font-size:13px;margin-top:5px}
+main{padding:0 16px 35px;max-width:760px;margin:auto}
+.panel{background:#121a23;border:1px solid #25313d;border-radius:15px;padding:16px;margin:12px 0}
+h2{font-size:17px;margin:0 0 12px}
+.muted{color:#91a0b1;font-size:12px}
+.status{display:inline-block;background:#193c30;color:#61e6a5;padding:6px 10px;border-radius:20px;font-size:11px;font-weight:bold}
+button{background:#39df91;color:#07130d;border:0;border-radius:9px;padding:11px 15px;font-weight:800}
+.match{padding:14px 0;border-bottom:1px solid #293541}
+.match:last-child{border:0}
+.teams{font-weight:750;font-size:15px;margin-bottom:6px}
+.meta{font-size:11px;color:#91a0b1;margin-bottom:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:10px}
+.stat{background:#0b1118;padding:9px;border-radius:9px;text-align:center}
+.stat b{display:block;font-size:17px;color:#43e49a}
+.stat small{font-size:10px;color:#9aa7b5}
+.probs{display:flex;gap:7px;margin-top:9px}
+.prob{flex:1;background:#0b1118;border-radius:8px;padding:9px 3px;text-align:center}
+.prob b{display:block;color:#43e49a;font-size:15px}
+.prob small{font-size:10px;color:#9aa7b5}
+.tag{font-size:10px;color:#43e49a;margin-top:7px}
+.empty{padding:20px 5px;text-align:center;color:#91a0b1;font-size:13px}
+footer{text-align:center;color:#667483;font-size:11px;padding:20px}
 </style>
 </head>
-
 <body>
 
 <header>
   <div class="logo">FOOTBALL <span>EDGE</span></div>
-  <div class="status" id="systemStatus">● A LIGAR</div>
+  <div class="sub">O teu radar de análise futebolística</div>
 </header>
 
-<h1>O teu radar de apostas.</h1>
-<div class="subtitle">Análise estatística para decisões mais informadas.</div>
+<main>
+  <section class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <div>
+        <h2>Centro de análise</h2>
+        <div class="muted" id="updated">A carregar dados...</div>
+      </div>
+      <span class="status" id="status">A LIGAR</span>
+    </div>
+    <div style="margin-top:14px">
+      <button onclick="loadData()">Atualizar dados</button>
+    </div>
+  </section>
 
-<div class="card">
-  <div class="label">Oportunidades identificadas hoje</div>
-  <div class="value" id="opportunities">—</div>
-  <div class="muted">A análise estatística ainda está em desenvolvimento.</div>
-</div>
+  <section class="panel">
+    <h2>Jogos de hoje</h2>
+    <div id="today"><div class="empty">A carregar jogos...</div></div>
+  </section>
 
-<div class="card">
-  <div class="label">Banca acompanhada</div>
-  <div class="value">0,00 €</div>
-  <div class="muted">Configuração por definir.</div>
-</div>
+  <section class="panel">
+    <h2>Próximos jogos — análise estatística</h2>
+    <div class="muted" style="margin-bottom:12px">
+      Análise baseada nos últimos 10 jogos disponíveis.
+    </div>
+    <div id="analysis"><div class="empty">A preparar análises...</div></div>
+  </section>
 
-<div class="section">Jogos de hoje</div>
-<div id="todayMatches">
-  <div class="card empty">A carregar jogos...</div>
-</div>
+  <section class="panel">
+    <h2>Como interpretar</h2>
+    <p class="muted">1 — Vitória da equipa da casa. X — Empate. 2 — Vitória da equipa visitante.</p>
+    <p class="muted">Mais 2,5 — Probabilidade de pelo menos 3 golos.</p>
+    <p class="muted">Ambas marcam — Probabilidade de as duas equipas marcarem.</p>
+    <p class="muted">Estimativas estatísticas, não garantias nem recomendações de aposta.</p>
+  </section>
+</main>
 
-<div class="section">Próximos jogos</div>
-<div id="upcomingMatches">
-  <div class="card empty">A carregar calendário...</div>
-</div>
-
-<div class="section">Oportunidades de valor</div>
-<div class="card">
-  <div class="label">Estado da análise</div>
-  <div class="value green">Em desenvolvimento</div>
-  <div class="muted">
-    Ainda não existem recomendações. O Football Edge só deverá sugerir apostas
-    quando tiver dados estatísticos e odds suficientes para identificar valor.
-  </div>
-</div>
-
-<button id="refreshButton" onclick="loadMatches()">ATUALIZAR JOGOS</button>
-
-<div class="updated" id="lastUpdate">A aguardar atualização dos dados.</div>
-
-<nav>
-  <span>⌂ Início</span>
-  <span>⚽ Jogos</span>
-  <span>◎ Análise</span>
-  <span>▤ Resultados</span>
-</nav>
-
-<footer>FOOTBALL EDGE · VERSÃO 0.2</footer>
+<footer>FOOTBALL EDGE · Dados estatísticos · Joga com responsabilidade</footer>
 
 <script>
-const DATA_URL = "./data/matches.json";
-
-const leagueNames = {
-  PL: "Premier League · Inglaterra",
-  PD: "La Liga · Espanha",
-  SA: "Serie A · Itália",
-  BL1: "Bundesliga · Alemanha",
-  FL1: "Ligue 1 · França",
-  PPL: "Primeira Liga · Portugal"
+const LEAGUES={
+ PL:"Premier League",
+ PD:"La Liga",
+ SA:"Serie A",
+ BL1:"Bundesliga",
+ FL1:"Ligue 1",
+ PPL:"Primeira Liga"
 };
 
-const timeZone = "Europe/Lisbon";
+let allMatches=[];
 
-function localDate(dateString) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).format(new Date(dateString));
+function localDate(value){
+ return new Intl.DateTimeFormat("en-CA",{
+  timeZone:"Europe/Lisbon",
+  year:"numeric",
+  month:"2-digit",
+  day:"2-digit"
+ }).format(new Date(value));
 }
 
-function localTime(dateString) {
-  return new Intl.DateTimeFormat("pt-PT", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(new Date(dateString));
+function dateLabel(value){
+ return new Date(value).toLocaleString("pt-PT",{
+  timeZone:"Europe/Lisbon",
+  day:"2-digit",
+  month:"2-digit",
+  hour:"2-digit",
+  minute:"2-digit"
+ });
 }
 
-function formatDate(dateString) {
-  return new Intl.DateTimeFormat("pt-PT", {
-    timeZone,
-    weekday: "short",
-    day: "2-digit",
-    month: "short"
-  }).format(new Date(dateString));
+function esc(value){
+ return String(value??"").replace(/[&<>"']/g,c=>({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
+ }[c]));
 }
 
-function statusText(status) {
-  const labels = {
-    SCHEDULED: "Agendado",
-    TIMED: "Agendado",
-    IN_PLAY: "A decorrer",
-    PAUSED: "Intervalo",
-    FINISHED: "Terminado",
-    POSTPONED: "Adiado",
-    SUSPENDED: "Suspenso",
-    CANCELLED: "Cancelado"
-  };
-  return labels[status] || status;
+function finished(m){
+ return m.status==="FINISHED" &&
+  Number.isFinite(m.score?.fullTime?.home) &&
+  Number.isFinite(m.score?.fullTime?.away);
 }
 
-function createMatchCard(match, leagueCode) {
-  const card = document.createElement("div");
-  card.className = "match-card";
+function getTeamMatches(team,league){
+ return allMatches
+  .filter(m=>m.competition===league && finished(m) &&
+   (m.homeTeam?.name===team || m.awayTeam?.name===team))
+  .sort((a,b)=>new Date(b.utcDate)-new Date(a.utcDate));
+}
 
-  const league = document.createElement("div");
-  league.className = "league";
-  league.textContent = leagueNames[leagueCode] || leagueCode;
+function teamStats(team,league){
+ const games=getTeamMatches(team,league).slice(0,10);
 
-  const row = document.createElement("div");
-  row.className = "match";
+ if(games.length<5)return null;
 
-  const teams = document.createElement("div");
-  teams.className = "teams";
-  teams.textContent =
-    (match.homeTeam?.shortName || match.homeTeam?.name || "Casa") +
-    " — " +
-    (match.awayTeam?.shortName || match.awayTeam?.name || "Visitante");
+ let scored=0;
+ let conceded=0;
+ let wins=0;
+ let draws=0;
+ let losses=0;
+ let homeScored=0;
+ let homeConceded=0;
+ let homeCount=0;
+ let awayScored=0;
+ let awayConceded=0;
+ let awayCount=0;
 
-  const info = document.createElement("div");
-  info.className = "match-info";
+ games.forEach(m=>{
+  const home=m.homeTeam.name===team;
+  const gf=home?m.score.fullTime.home:m.score.fullTime.away;
+  const ga=home?m.score.fullTime.away:m.score.fullTime.home;
 
-  const state = document.createElement("div");
-  state.className = "match-state";
-  state.textContent = statusText(match.status);
+  scored+=gf;
+  conceded+=ga;
 
-  if (match.status === "FINISHED" ||
-      match.status === "IN_PLAY" ||
-      match.status === "PAUSED") {
-    const score = document.createElement("div");
-    score.className = "score";
+  if(gf>ga)wins++;
+  else if(gf===ga)draws++;
+  else losses++;
 
-    const home = match.score?.fullTime?.home;
-    const away = match.score?.fullTime?.away;
+  if(home){
+   homeScored+=gf;
+   homeConceded+=ga;
+   homeCount++;
+  }else{
+   awayScored+=gf;
+   awayConceded+=ga;
+   awayCount++;
+  }
+ });
 
-    score.textContent =
-      (home === null || home === undefined ? "–" : home) +
-      " - " +
-      (away === null || away === undefined ? "–" : away);
+ return {
+  games,
+  scored:scored/games.length,
+  conceded:conceded/games.length,
+  wins,draws,losses,
+  count:games.length,
+  homeScored:homeCount?homeScored/homeCount:null,
+  homeConceded:homeCount?homeConceded/homeCount:null,
+  awayScored:awayCount?awayScored/awayCount:null,
+  awayConceded:awayCount?awayConceded/awayCount:null
+ };
+}
 
-    info.appendChild(score);
-  } else {
-    const time = document.createElement("div");
-    time.className = "match-time";
-    time.textContent = localTime(match.utcDate);
-    info.appendChild(time);
+function poisson(lambda,k){
+ let p=Math.exp(-lambda);
+ for(let i=1;i<=k;i++)p*=lambda/i;
+ return p;
+}
+
+function estimate(home,away,league){
+ const h=teamStats(home,league);
+ const a=teamStats(away,league);
+
+ if(!h||!a)return null;
+
+ const avgHome=h.homeScored??h.scored;
+ const avgHomeConceded=h.homeConceded??h.conceded;
+ const avgAway=a.awayScored??a.scored;
+ const avgAwayConceded=a.awayConceded??a.conceded;
+
+ const homeRate=Math.max(.15,Math.min(3.8,(avgHome+avgAwayConceded)/2));
+ const awayRate=Math.max(.15,Math.min(3.8,(avgAway+avgHomeConceded)/2));
+
+ let pHome=0;
+ let pDraw=0;
+ let pAway=0;
+ let pOver=0;
+ let btts=0;
+
+ for(let i=0;i<=10;i++){
+  for(let j=0;j<=10;j++){
+   const p=poisson(homeRate,i)*poisson(awayRate,j);
+
+   if(i>j)pHome+=p;
+   else if(i===j)pDraw+=p;
+   else pAway+=p;
+
+   if(i+j>2)pOver+=p;
+   if(i>0&&j>0)btts+=p;
+  }
+ }
+
+ const total=pHome+pDraw+pAway;
+
+ if(total>0){
+  pHome/=total;
+  pDraw/=total;
+  pAway/=total;
+ }
+
+ return {
+  h,a,homeRate,awayRate,
+  pHome,pDraw,pAway,
+  over:pOver,
+  btts
+ };
+}
+
+function pct(n){
+ return Math.round(n*100)+"%";
+}
+
+function avg(n){
+ return n.toFixed(2);
+}
+
+function statsHTML(s){
+ return `
+ <div class="stats">
+  <div class="stat"><b>${s.count}</b><small>Jogos analisados</small></div>
+  <div class="stat"><b>${avg(s.scored)}</b><small>Golos marcados/jogo</small></div>
+  <div class="stat"><b>${avg(s.conceded)}</b><small>Golos sofridos/jogo</small></div>
+ </div>
+ <div class="muted" style="margin-top:8px">
+  Forma: ${s.wins}V · ${s.draws}E · ${s.losses}D
+ </div>`;
+}
+
+function renderMatch(m){
+ const home=m.homeTeam?.name||"Casa";
+ const away=m.awayTeam?.name||"Fora";
+ const league=LEAGUES[m.competition]||m.competition;
+
+ let score="";
+
+ if(finished(m)){
+  score=` · ${m.score.fullTime.home}-${m.score.fullTime.away}`;
+ }else if(["IN_PLAY","PAUSED","HALFTIME"].includes(m.status)){
+  score=" · EM JOGO";
+ }
+
+ return `<div class="match">
+  <div class="teams">${esc(home)}${esc(score)} - ${esc(away)}</div>
+  <div class="meta">${esc(league)} · ${dateLabel(m.utcDate)}</div>
+ </div>`;
+}
+
+function renderAnalysis(m){
+ const home=m.homeTeam?.name;
+ const away=m.awayTeam?.name;
+ const s=estimate(home,away,m.competition);
+
+ if(!s){
+  return `<div class="match">
+   <div class="teams">${esc(home)} - ${esc(away)}</div>
+   <div class="meta">${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}</div>
+   <div class="empty">Dados históricos insuficientes: são necessários pelo menos 5 jogos por equipa.</div>
+  </div>`;
+ }
+
+ return `<div class="match">
+  <div class="teams">${esc(home)} - ${esc(away)}</div>
+  <div class="meta">${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}</div>
+
+  <div class="muted">Forma da equipa da casa</div>
+  ${statsHTML(s.h)}
+
+  <div class="muted" style="margin-top:12px">Forma da equipa visitante</div>
+  ${statsHTML(s.a)}
+
+  <div class="muted" style="margin-top:13px">Probabilidades estimadas</div>
+  <div class="probs">
+   <div class="prob"><b>${pct(s.pHome)}</b><small>Casa</small></div>
+   <div class="prob"><b>${pct(s.pDraw)}</b><small>Empate</small></div>
+   <div class="prob"><b>${pct(s.pAway)}</b><small>Fora</small></div>
+  </div>
+
+  <div class="probs">
+   <div class="prob"><b>${pct(s.over)}</b><small>Mais 2,5 golos</small></div>
+   <div class="prob"><b>${pct(s.btts)}</b><small>Ambas marcam</small></div>
+  </div>
+
+  <div class="tag">Estimativa estatística · Não é uma recomendação de aposta</div>
+ </div>`;
+}
+
+async function loadData(){
+ const status=document.getElementById("status");
+ status.textContent="A ATUALIZAR";
+
+ try{
+  const response=await fetch("./data/matches.json?v="+Date.now());
+
+  if(!response.ok){
+   throw new Error("Não foi possível obter os dados.");
   }
 
-  info.appendChild(state);
-  row.appendChild(teams);
-  row.appendChild(info);
+  const data=await response.json();
+  allMatches=[];
 
-  card.appendChild(league);
-  card.appendChild(row);
+  Object.entries(data.competitions||{}).forEach(([code,competition])=>{
+   (competition.matches||[]).forEach(m=>{
+    allMatches.push({...m,competition:code});
+   });
+  });
 
-  return card;
+  allMatches.sort((a,b)=>new Date(a.utcDate)-new Date(b.utcDate));
+
+  const hoje=localDate(new Date());
+
+  const today=allMatches.filter(m=>
+   localDate(m.utcDate)===hoje
+  );
+
+  const upcoming=allMatches.filter(m=>
+   new Date(m.utcDate)>new Date() &&
+   !["CANCELLED","POSTPONED","SUSPENDED"].includes(m.status)
+  ).slice(0,12);
+
+  document.getElementById("today").innerHTML=
+   today.length
+   ?today.map(renderMatch).join("")
+   :'<div class="empty">Não existem jogos registados para hoje.</div>';
+
+  document.getElementById("analysis").innerHTML=
+   upcoming.length
+   ?upcoming.map(renderAnalysis).join("")
+   :'<div class="empty">Não existem próximos jogos disponíveis.</div>';
+
+  const total=allMatches.length;
+  const finishedCount=allMatches.filter(finished).length;
+
+  document.getElementById("updated").textContent=
+   `Época ${data.season||"disponível"} · ${finishedCount} jogos concluídos · ${total} jogos no total · Atualizado: ${data.updatedAt?new Date(data.updatedAt).toLocaleString("pt-PT"):"desconhecido"}`;
+
+  status.textContent=
+   Object.keys(data.errors||{}).length
+   ?"DADOS PARCIAIS"
+   :"DADOS REAIS";
+
+ }catch(error){
+  status.textContent="ERRO";
+
+  document.getElementById("today").innerHTML=
+   '<div class="empty">Não foi possível carregar os jogos. Tenta novamente mais tarde.</div>';
+
+  document.getElementById("analysis").innerHTML=
+   '<div class="empty">Análise indisponível.</div>';
+
+  document.getElementById("updated").textContent=error.message;
+ }
 }
 
-function showEmpty(element, message) {
-  element.innerHTML = "";
-  const box = document.createElement("div");
-  box.className = "card empty";
-  box.textContent = message;
-  element.appendChild(box);
-}
-
-async function loadMatches() {
-  const button = document.getElementById("refreshButton");
-  const status = document.getElementById("systemStatus");
-  const todayContainer = document.getElementById("todayMatches");
-  const upcomingContainer = document.getElementById("upcomingMatches");
-
-  button.disabled = true;
-  button.textContent = "A ATUALIZAR...";
-  status.textContent = "● A LIGAR";
-
-  try {
-    const response = await fetch(DATA_URL + "?t=" + Date.now(), {
-      cache: "no-store"
-    });
-
-    if (!response.ok) {
-      throw new Error("Não foi possível carregar os dados.");
-    }
-
-    const data = await response.json();
-
-    const allMatches = [];
-
-    for (const [leagueCode, competition] of
-         Object.entries(data.competitions || {})) {
-      for (const match of (competition.matches || [])) {
-        allMatches.push({ ...match, leagueCode });
-      }
-    }
-
-    const today = localDate(new Date().toISOString());
-
-    const todayMatches = allMatches
-      .filter(match => localDate(match.utcDate) === today)
-      .sort((a, b) => new Date(a.utcDate) - new Date(b.utcDate));
-
-    const now = Date.now();
-
-    const upcoming = allMatches
-      .filter(match =>
-        new Date(match.utcDate).getTime() > now &&
-        ["SCHEDULED", "TIMED"].includes(match.status)
-      )
-      .sort((a, b) => new Date(a.utcDate) - new Date(b.utcDate))
-      .slice(0, 8);
-
-    todayContainer.innerHTML = "";
-
-    if (todayMatches.length) {
-      todayMatches.forEach(match => {
-        todayContainer.appendChild(
-          createMatchCard(match, match.leagueCode)
-        );
-      });
-    } else {
-      showEmpty(todayContainer, "Não existem jogos das seis ligas para hoje.");
-    }
-
-    upcomingContainer.innerHTML = "";
-
-    if (upcoming.length) {
-      upcoming.forEach(match => {
-        const wrapper = document.createElement("div");
-        wrapper.appendChild(createMatchCard(match, match.leagueCode));
-
-        const date = document.createElement("div");
-        date.className = "muted";
-        date.style.margin = "-5px 0 12px 4px";
-        date.textContent = formatDate(match.utcDate);
-
-        wrapper.appendChild(date);
-        upcomingContainer.appendChild(wrapper);
-      });
-    } else {
-      showEmpty(upcomingContainer, "Não há próximos jogos disponíveis no calendário recebido.");
-    }
-
-    status.textContent = "● DADOS REAIS";
-
-    const updated = new Date(data.updatedAt);
-    document.getElementById("lastUpdate").textContent =
-      "Dados atualizados: " +
-      new Intl.DateTimeFormat("pt-PT", {
-        dateStyle: "short",
-        timeStyle: "short",
-        timeZone
-      }).format(updated);
-
-    if (data.errors && Object.keys(data.errors).length) {
-      status.textContent = "● DADOS PARCIAIS";
-    }
-
-  } catch (error) {
-    status.textContent = "● SEM LIGAÇÃO";
-    showEmpty(todayContainer, "Não foi possível carregar os jogos. Tenta novamente.");
-    showEmpty(upcomingContainer, "O calendário não está disponível.");
-    document.getElementById("lastUpdate").textContent = error.message;
-  } finally {
-    button.disabled = false;
-    button.textContent = "ATUALIZAR JOGOS";
-  }
-}
-
-loadMatches();
+loadData();
 </script>
-
 </body>
 </html>
