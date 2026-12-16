@@ -285,7 +285,7 @@ jobs:
           print("Ficheiro data/odds.json criado.")
           PY
 
-      - name: Guardar dados no repositório
+           - name: Guardar dados no repositório
         run: |
           git config user.name "Football Edge Bot"
           git config user.email "actions@github.com"
