@@ -1,3 +1,4 @@
+
 name: Atualizar jogos Football Edge
 
 on:
@@ -16,40 +17,51 @@ jobs:
       - name: Obter repositório
         uses: actions/checkout@v4
 
-      - name: Consultar jogos
+      - name: Consultar jogos da época
         env:
           FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
         run: |
           python - <<'PY'
-          import os, json, urllib.request, urllib.error
-          from datetime import date, datetime, timedelta, timezone
+          import os
+          import json
+          import urllib.request
+          import urllib.error
+          from datetime import date, datetime, timezone
 
           token = os.environ["FOOTBALL_DATA_TOKEN"]
           ligas = ["PL", "PD", "SA", "BL1", "FL1", "PPL"]
 
           hoje = date.today()
-          inicio = (hoje - timedelta(days=10)).isoformat()
-          fim = (hoje + timedelta(days=15)).isoformat()
+
+          # A época começa no ano civil em que se inicia.
+          epoca = hoje.year if hoje.month >= 7 else hoje.year - 1
 
           resultados = {}
           erros = {}
 
           for liga in ligas:
               url = (
-                  f"https://api.football-data.org/v4/competitions/{liga}/matches"
-                  f"?dateFrom={inicio}&dateTo={fim}"
+                  f"https://api.football-data.org/v4/competitions/"
+                  f"{liga}/matches?season={epoca}"
               )
+
               pedido = urllib.request.Request(
-                  url, headers={"X-Auth-Token": token}
+                  url,
+                  headers={"X-Auth-Token": token}
               )
 
               try:
-                  with urllib.request.urlopen(pedido, timeout=30) as resposta:
-                      resultados[liga] = json.loads(resposta.read())
-                  print(f"{liga}: OK")
+                  with urllib.request.urlopen(pedido, timeout=45) as resposta:
+                      dados = json.loads(resposta.read())
+
+                  resultados[liga] = dados
+                  quantidade = len(dados.get("matches", []))
+                  print(f"{liga}: OK - {quantidade} jogos")
+
               except urllib.error.HTTPError as erro:
                   erros[liga] = f"Erro HTTP {erro.code}"
                   print(f"{liga}: erro HTTP {erro.code}")
+
               except Exception as erro:
                   erros[liga] = str(erro)
                   print(f"{liga}: erro na consulta")
@@ -59,16 +71,23 @@ jobs:
 
           os.makedirs("data", exist_ok=True)
 
-          dados = {
+          dados_finais = {
               "updatedAt": datetime.now(timezone.utc).isoformat(),
-              "dateFrom": inicio,
-              "dateTo": fim,
+              "season": epoca,
               "competitions": resultados,
               "errors": erros
           }
 
-          with open("data/matches.json", "w") as ficheiro:
-              json.dump(dados, ficheiro, ensure_ascii=False, indent=2)
+          with open("data/matches.json", "w", encoding="utf-8") as ficheiro:
+              json.dump(
+                  dados_finais,
+                  ficheiro,
+                  ensure_ascii=False,
+                  indent=2
+              )
+
+          print(f"Época {epoca}: recolha concluída.")
+          print(f"Ligas obtidas: {len(resultados)} de 6.")
           PY
 
       - name: Guardar dados no repositório
@@ -76,5 +95,5 @@ jobs:
           git config user.name "Football Edge Bot"
           git config user.email "actions@github.com"
           git add data/matches.json
-          git diff --cached --quiet || git commit -m "Atualizar jogos"
+          git diff --cached --quiet || git commit -m "Atualizar histórico da época"
           git push
