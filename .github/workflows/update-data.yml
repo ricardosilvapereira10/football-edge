@@ -240,20 +240,13 @@ jobs:
                           total_x2 += 1
 
                   # Mercado 2: Mais de 1,5 golos
-                  elif grupo == "981":
-                      lado = str(quote.get("side", "")).lower()
-                      linha = quote.get("line")
+                                    elif grupo == "981":
+                      cotacoes_validas.append(quote)
 
-                      if linha is None:
-                          linha = quote.get("handicap")
-
-                      try:
-                          linha_correta = float(linha) == 1.5
-                      except (TypeError, ValueError):
-                          linha_correta = False
-
-                      if lado == "over" and linha_correta:
-                          cotacoes_validas.append(quote)
+                      if (
+                          str(quote.get("side", "")).lower() == "over"
+                          and str(quote.get("line", "")) == "1.5"
+                      ):
                           total_over15 += 1
 
               if cotacoes_validas:
