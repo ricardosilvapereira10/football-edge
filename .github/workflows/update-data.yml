@@ -146,6 +146,7 @@ jobs:
           print("Ficheiro matches.json atualizado com sucesso.")
           PY
 
+     
       - name: Guardar dados no repositório
         run: |
           git config user.name "Football Edge Bot"
@@ -155,4 +156,7 @@ jobs:
 
           git diff --cached --quiet || git commit -m "Atualizar histórico da época"
 
-          git push
+          git pull --rebase origin main
+
+          git push origin main
+
