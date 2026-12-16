@@ -285,15 +285,17 @@ jobs:
           print("Ficheiro data/odds.json criado.")
           PY
 
-           - name: Guardar dados no repositório
+
+      - name: Guardar dados no repositório
         run: |
           git config user.name "Football Edge Bot"
           git config user.email "actions@github.com"
-
-          git pull --rebase origin main
 
           git add data/matches.json data/odds.json
 
           git diff --cached --quiet || git commit -m "Atualizar jogos e odds"
 
+          git pull --rebase origin main
+
           git push origin main
+
