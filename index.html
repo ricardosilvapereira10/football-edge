@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#090d12">
 <title>Football Edge</title>
+
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#090d12;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -36,6 +37,7 @@ button{background:#39df91;color:#07130d;border:0;border-radius:9px;padding:11px 
 footer{text-align:center;color:#667483;font-size:11px;padding:20px}
 </style>
 </head>
+
 <body>
 
 <header>
@@ -44,6 +46,7 @@ footer{text-align:center;color:#667483;font-size:11px;padding:20px}
 </header>
 
 <main>
+
   <section class="panel">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
       <div>
@@ -52,6 +55,7 @@ footer{text-align:center;color:#667483;font-size:11px;padding:20px}
       </div>
       <span class="status" id="status">A LIGAR</span>
     </div>
+
     <div style="margin-top:14px">
       <button onclick="loadData()">Atualizar dados</button>
     </div>
@@ -59,15 +63,21 @@ footer{text-align:center;color:#667483;font-size:11px;padding:20px}
 
   <section class="panel">
     <h2>Jogos de hoje</h2>
-    <div id="today"><div class="empty">A carregar jogos...</div></div>
+    <div id="today">
+      <div class="empty">A carregar jogos...</div>
+    </div>
   </section>
 
   <section class="panel">
     <h2>Próximos jogos — análise estatística</h2>
+
     <div class="muted" style="margin-bottom:12px">
       Análise baseada nos últimos 10 jogos disponíveis.
     </div>
-    <div id="analysis"><div class="empty">A preparar análises...</div></div>
+
+    <div id="analysis">
+      <div class="empty">A preparar análises...</div>
+    </div>
   </section>
 
   <section class="panel">
@@ -77,11 +87,15 @@ footer{text-align:center;color:#667483;font-size:11px;padding:20px}
     <p class="muted">Ambas marcam — Probabilidade de as duas equipas marcarem.</p>
     <p class="muted">Estimativas estatísticas, não garantias nem recomendações de aposta.</p>
   </section>
+
 </main>
 
-<footer>FOOTBALL EDGE · Dados estatísticos · Joga com responsabilidade</footer>
+<footer>
+FOOTBALL EDGE · Dados estatísticos · Joga com responsabilidade
+</footer>
 
 <script>
+
 const LEAGUES={
  PL:"Premier League",
  PD:"La Liga",
@@ -136,6 +150,7 @@ function getTeamMatches(team,league){
 }
 
 function teamStats(team,league){
+
  const games=getTeamMatches(team,league).slice(0,10);
 
  if(games.length<5)return null;
@@ -153,7 +168,9 @@ function teamStats(team,league){
  let awayCount=0;
 
  games.forEach(m=>{
+
   const home=m.homeTeam.name===team;
+
   const gf=home?m.score.fullTime.home:m.score.fullTime.away;
   const ga=home?m.score.fullTime.away:m.score.fullTime.home;
 
@@ -173,6 +190,7 @@ function teamStats(team,league){
    awayConceded+=ga;
    awayCount++;
   }
+
  });
 
  return {
@@ -189,12 +207,18 @@ function teamStats(team,league){
 }
 
 function poisson(lambda,k){
+
  let p=Math.exp(-lambda);
- for(let i=1;i<=k;i++)p*=lambda/i;
+
+ for(let i=1;i<=k;i++){
+  p*=lambda/i;
+ }
+
  return p;
 }
 
 function estimate(home,away,league){
+
  const h=teamStats(home,league);
  const a=teamStats(away,league);
 
@@ -213,26 +237,35 @@ function estimate(home,away,league){
  let pAway=0;
  let pOver=0;
  let btts=0;
+ let total=0;
 
  for(let i=0;i<=10;i++){
+
   for(let j=0;j<=10;j++){
+
    const p=poisson(homeRate,i)*poisson(awayRate,j);
+
+   total+=p;
 
    if(i>j)pHome+=p;
    else if(i===j)pDraw+=p;
    else pAway+=p;
 
    if(i+j>2)pOver+=p;
+
    if(i>0&&j>0)btts+=p;
+
   }
  }
 
- const total=pHome+pDraw+pAway;
-
  if(total>0){
+
   pHome/=total;
   pDraw/=total;
   pAway/=total;
+  pOver/=total;
+  btts/=total;
+
  }
 
  return {
@@ -252,18 +285,32 @@ function avg(n){
 }
 
 function statsHTML(s){
+
  return `
  <div class="stats">
-  <div class="stat"><b>${s.count}</b><small>Jogos analisados</small></div>
-  <div class="stat"><b>${avg(s.scored)}</b><small>Golos marcados/jogo</small></div>
-  <div class="stat"><b>${avg(s.conceded)}</b><small>Golos sofridos/jogo</small></div>
+  <div class="stat">
+   <b>${s.count}</b>
+   <small>Jogos analisados</small>
+  </div>
+
+  <div class="stat">
+   <b>${avg(s.scored)}</b>
+   <small>Golos marcados/jogo</small>
+  </div>
+
+  <div class="stat">
+   <b>${avg(s.conceded)}</b>
+   <small>Golos sofridos/jogo</small>
+  </div>
  </div>
+
  <div class="muted" style="margin-top:8px">
   Forma: ${s.wins}V · ${s.draws}E · ${s.losses}D
  </div>`;
 }
 
 function renderMatch(m){
+
  const home=m.homeTeam?.name||"Casa";
  const away=m.awayTeam?.name||"Fora";
  const league=LEAGUES[m.competition]||m.competition;
@@ -283,49 +330,93 @@ function renderMatch(m){
 }
 
 function renderAnalysis(m){
+
  const home=m.homeTeam?.name;
  const away=m.awayTeam?.name;
+
  const s=estimate(home,away,m.competition);
 
  if(!s){
+
   return `<div class="match">
    <div class="teams">${esc(home)} - ${esc(away)}</div>
-   <div class="meta">${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}</div>
-   <div class="empty">Dados históricos insuficientes: são necessários pelo menos 5 jogos por equipa.</div>
+
+   <div class="meta">
+    ${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}
+   </div>
+
+   <div class="empty">
+    Dados históricos insuficientes: são necessários pelo menos 5 jogos por equipa.
+   </div>
   </div>`;
  }
 
  return `<div class="match">
+
   <div class="teams">${esc(home)} - ${esc(away)}</div>
-  <div class="meta">${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}</div>
+
+  <div class="meta">
+   ${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}
+  </div>
 
   <div class="muted">Forma da equipa da casa</div>
+
   ${statsHTML(s.h)}
 
-  <div class="muted" style="margin-top:12px">Forma da equipa visitante</div>
+  <div class="muted" style="margin-top:12px">
+   Forma da equipa visitante
+  </div>
+
   ${statsHTML(s.a)}
 
-  <div class="muted" style="margin-top:13px">Probabilidades estimadas</div>
-  <div class="probs">
-   <div class="prob"><b>${pct(s.pHome)}</b><small>Casa</small></div>
-   <div class="prob"><b>${pct(s.pDraw)}</b><small>Empate</small></div>
-   <div class="prob"><b>${pct(s.pAway)}</b><small>Fora</small></div>
+  <div class="muted" style="margin-top:13px">
+   Probabilidades estimadas
   </div>
 
   <div class="probs">
-   <div class="prob"><b>${pct(s.over)}</b><small>Mais 2,5 golos</small></div>
-   <div class="prob"><b>${pct(s.btts)}</b><small>Ambas marcam</small></div>
+   <div class="prob">
+    <b>${pct(s.pHome)}</b>
+    <small>Casa</small>
+   </div>
+
+   <div class="prob">
+    <b>${pct(s.pDraw)}</b>
+    <small>Empate</small>
+   </div>
+
+   <div class="prob">
+    <b>${pct(s.pAway)}</b>
+    <small>Fora</small>
+   </div>
   </div>
 
-  <div class="tag">Estimativa estatística · Não é uma recomendação de aposta</div>
+  <div class="probs">
+   <div class="prob">
+    <b>${pct(s.over)}</b>
+    <small>Mais 2,5 golos</small>
+   </div>
+
+   <div class="prob">
+    <b>${pct(s.btts)}</b>
+    <small>Ambas marcam</small>
+   </div>
+  </div>
+
+  <div class="tag">
+   Estimativa estatística · Não é uma recomendação de aposta
+  </div>
+
  </div>`;
 }
 
 async function loadData(){
+
  const status=document.getElementById("status");
+
  status.textContent="A ATUALIZAR";
 
  try{
+
   const response=await fetch("./data/matches.json?v="+Date.now());
 
   if(!response.ok){
@@ -333,12 +424,15 @@ async function loadData(){
   }
 
   const data=await response.json();
+
   allMatches=[];
 
   Object.entries(data.competitions||{}).forEach(([code,competition])=>{
+
    (competition.matches||[]).forEach(m=>{
     allMatches.push({...m,competition:code});
    });
+
   });
 
   allMatches.sort((a,b)=>new Date(a.utcDate)-new Date(b.utcDate));
@@ -365,6 +459,7 @@ async function loadData(){
    :'<div class="empty">Não existem próximos jogos disponíveis.</div>';
 
   const total=allMatches.length;
+
   const finishedCount=allMatches.filter(finished).length;
 
   document.getElementById("updated").textContent=
@@ -376,6 +471,7 @@ async function loadData(){
    :"DADOS REAIS";
 
  }catch(error){
+
   status.textContent="ERRO";
 
   document.getElementById("today").innerHTML=
@@ -385,10 +481,14 @@ async function loadData(){
    '<div class="empty">Análise indisponível.</div>';
 
   document.getElementById("updated").textContent=error.message;
+
  }
+
 }
 
 loadData();
+
 </script>
+
 </body>
 </html>
