@@ -10,153 +10,290 @@ permissions:
   contents: write
 
 jobs:
-  atualizar:
+  update:
     runs-on: ubuntu-latest
 
     steps:
       - name: Obter repositório
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Consultar jogos da época
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Recolher jogos e resultados
         env:
           FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
         run: |
           python - <<'PY'
           import os
           import json
+          import time
           import urllib.request
           import urllib.error
           from datetime import datetime, timezone
 
           token = os.environ["FOOTBALL_DATA_TOKEN"]
 
-          ligas = ["PL", "PD", "SA", "BL1", "FL1", "PPL"]
+          competicoes = ["PL", "PD", "SA", "BL1", "FL1", "PPL"]
 
-          hoje = datetime.now(timezone.utc).date()
+          hoje = datetime.now(timezone.utc)
           epoca = hoje.year if hoje.month >= 7 else hoje.year - 1
 
-          resultados = {}
-          erros = {}
+          todos_jogos = []
+          resumo = {}
+          erros = []
 
-          print("================================")
-          print("FOOTBALL EDGE - RECOLHA DE DADOS")
-          print(f"Época: {epoca}")
-          print("================================")
-
-          for liga in ligas:
-
+          for codigo in competicoes:
               url = (
-                  f"https://api.football-data.org/v4/competitions/"
-                  f"{liga}/matches?season={epoca}"
+                  "https://api.football-data.org/v4/competitions/"
+                  + codigo
+                  + "/matches?season="
+                  + str(epoca)
               )
 
-              pedido = urllib.request.Request(
-                  url,
-                  headers={"X-Auth-Token": token}
+              sucesso = False
+
+              for tentativa in range(3):
+                  try:
+                      pedido = urllib.request.Request(
+                          url,
+                          headers={"X-Auth-Token": token}
+                      )
+
+                      with urllib.request.urlopen(
+                          pedido, timeout=60
+                      ) as resposta:
+                          dados = json.loads(resposta.read())
+
+                      jogos = dados.get("matches", [])
+
+                      if not jogos:
+                          raise RuntimeError("A API não devolveu jogos.")
+
+                      todos_jogos.extend(jogos)
+
+                      terminados = [
+                          j for j in jogos
+                          if j.get("status") == "FINISHED"
+                      ]
+
+                      datas = [
+                          j.get("utcDate")
+                          for j in jogos
+                          if j.get("utcDate")
+                      ]
+
+                      resumo[codigo] = {
+                          "total": len(jogos),
+                          "terminados": len(terminados),
+                          "primeiraData": min(datas) if datas else None,
+                          "ultimaData": max(datas) if datas else None
+                      }
+
+                      print(
+                          codigo,
+                          "OK:",
+                          len(jogos),
+                          "jogos;",
+                          len(terminados),
+                          "terminados"
+                      )
+
+                      sucesso = True
+                      break
+
+                  except Exception as erro:
+                      print(
+                          codigo,
+                          "tentativa",
+                          tentativa + 1,
+                          "falhou:",
+                          str(erro)
+                      )
+                      time.sleep(10 * (tentativa + 1))
+
+              if not sucesso:
+                  erros.append(codigo)
+
+          if erros:
+              raise RuntimeError(
+                  "Recolha incompleta: " + ", ".join(erros)
+                  + ". O ficheiro anterior foi preservado."
               )
 
+          resultado = {
+              "updatedAt": hoje.isoformat(),
+              "season": epoca,
+              "competitions": resumo,
+              "matches": todos_jogos,
+              "errors": []
+          }
+
+          os.makedirs("data", exist_ok=True)
+
+          with open(
+              "data/matches.json", "w", encoding="utf-8"
+          ) as ficheiro:
+              json.dump(
+                  resultado,
+                  ficheiro,
+                  ensure_ascii=False,
+                  separators=(",", ":")
+              )
+
+          print("Total de jogos:", len(todos_jogos))
+          print("As seis competições foram recolhidas.")
+          PY
+
+      - name: Recolher odds da MoviOdds
+        env:
+          MOVIODDS_API_KEY: ${{ secrets.MOVIODDS_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os
+          import json
+          import gzip
+          import time
+          import urllib.request
+          import urllib.error
+          from datetime import datetime, timezone
+
+          chave = os.environ["MOVIODDS_API_KEY"]
+
+          url = "https://moviodds.com/odds?sport=soccer"
+
+          dados = None
+
+          for tentativa in range(3):
               try:
-                  with urllib.request.urlopen(pedido, timeout=45) as resposta:
-                      dados = json.loads(resposta.read())
+                  pedido = urllib.request.Request(
+                      url,
+                      headers={
+                          "X-API-Key": chave,
+                          "Accept": "application/json",
+                          "Accept-Encoding": "gzip"
+                      }
+                  )
+
+                  with urllib.request.urlopen(
+                      pedido, timeout=180
+                  ) as resposta:
+                      conteudo = resposta.read()
+
+                      if resposta.headers.get(
+                          "Content-Encoding"
+                      ) == "gzip":
+                          conteudo = gzip.decompress(conteudo)
+
+                  dados = json.loads(conteudo)
+
+                  if dados.get("warming"):
+                      raise RuntimeError(
+                          "A MoviOdds ainda está a carregar os dados."
+                      )
 
                   jogos = dados.get("matches", [])
 
                   if not jogos:
-                      raise RuntimeError("A API devolveu zero jogos.")
+                      raise RuntimeError(
+                          "A MoviOdds não devolveu jogos."
+                      )
 
-                  resultados[liga] = dados
-
-                  datas = sorted(
-                      jogo.get("utcDate", "")[:10]
-                      for jogo in jogos
-                      if jogo.get("utcDate")
-                  )
-
-                  total = len(jogos)
-
-                  terminados = sum(
-                      1 for jogo in jogos
-                      if jogo.get("status") == "FINISHED"
-                  )
-
-                  primeira_data = datas[0] if datas else "Sem data"
-                  ultima_data = datas[-1] if datas else "Sem data"
-
-                  print("")
-                  print(f"{liga}: OK")
-                  print(f"Total de jogos: {total}")
-                  print(f"Jogos terminados: {terminados}")
-                  print(f"Primeiro jogo: {primeira_data}")
-                  print(f"Último jogo: {ultima_data}")
-
-              except urllib.error.HTTPError as erro:
-                  erros[liga] = f"Erro HTTP {erro.code}"
-                  print(f"{liga}: ERRO HTTP {erro.code}")
+                  break
 
               except Exception as erro:
-                  erros[liga] = str(erro)
-                  print(f"{liga}: ERRO - {erro}")
+                  print("Tentativa", tentativa + 1, "falhou:", str(erro))
 
-          print("")
-          print("================================")
-          print("RESUMO DA RECOLHA")
-          print("================================")
+                  if tentativa == 2:
+                      raise
 
-          print(f"Ligas obtidas: {len(resultados)} de 6")
+                  time.sleep(30)
 
-          if erros:
-              print("Erros encontrados:")
-              for liga, erro in erros.items():
-                  print(f"{liga}: {erro}")
+          jogos = dados.get("matches", [])
 
+          # Guardar apenas os mercados necessários:
+          # dupla hipótese e golos, linha 1.5.
+          mercados = []
+
+          for jogo in jogos:
+              if jogo.get("in_play"):
+                  continue
+
+              cotacoes = []
+
+              for cotacao in jogo.get("quotes", []):
+                  grupo = str(
+                      cotacao.get("group_name", "")
+                  ).lower()
+
+                  linha = str(
+                      cotacao.get("line", "")
+                  ).replace(",", ".")
+
+                  dupla = "double chance" in grupo
+
+                  mais_menos = (
+                      "over/under" in grupo
+                      or "total goals" in grupo
+                      or "goals over" in grupo
+                  )
+
+                  linha_15 = (
+                      linha == "1.5"
+                      or "1.5" in str(cotacao.get("label", ""))
+                  )
+
+                  if dupla or (mais_menos and linha_15):
+                      cotacoes.append(cotacao)
+
+              if cotacoes:
+                  mercados.append({
+                      **jogo,
+                      "quotes": cotacoes
+                  })
+
+          if not mercados:
               raise RuntimeError(
-                  "Recolha incompleta. O ficheiro anterior foi preservado."
+                  "Não foram encontrados mercados de dupla hipótese "
+                  "ou Mais/Menos 1.5. Não foi atualizado odds.json."
               )
 
-          total_geral = sum(
-              len(dados.get("matches", []))
-              for dados in resultados.values()
-          )
-
-          print(f"Total geral de jogos: {total_geral}")
+          resultado = {
+              "updatedAt": datetime.now(timezone.utc).isoformat(),
+              "source": "MoviOdds",
+              "site": dados.get("site"),
+              "matches": mercados
+          }
 
           os.makedirs("data", exist_ok=True)
 
-          dados_finais = {
-              "updatedAt": datetime.now(timezone.utc).isoformat(),
-              "season": epoca,
-              "competitions": resultados,
-              "errors": {}
-          }
-
           with open(
-              "data/matches.json",
-              "w",
-              encoding="utf-8"
+              "data/odds.json", "w", encoding="utf-8"
           ) as ficheiro:
-
               json.dump(
-                  dados_finais,
+                  resultado,
                   ficheiro,
                   ensure_ascii=False,
-                  indent=2
+                  separators=(",", ":")
               )
 
-          print("")
-          print("Ficheiro matches.json atualizado com sucesso.")
+          print("Jogos com mercados relevantes:", len(mercados))
+          print("Ficheiro data/odds.json criado.")
           PY
 
-     
       - name: Guardar dados no repositório
         run: |
           git config user.name "Football Edge Bot"
           git config user.email "actions@github.com"
 
-          git add data/matches.json
-
-          git diff --cached --quiet || git commit -m "Atualizar histórico da época"
-
           git pull --rebase origin main
 
-          git push origin main
+          git add data/matches.json data/odds.json
 
+          git diff --cached --quiet || git commit -m "Atualizar jogos e odds"
+
+          git push origin main
