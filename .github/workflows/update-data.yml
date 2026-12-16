@@ -297,8 +297,12 @@ jobs:
 
           groups = defaultdict(set)
 
-          for match in data.get("matches", []):
-              for quote in match.get("quotes", []):
+   for match in data.get("matches", []):
+    print("\nJOGO:", match.get("home"), "-", match.get("away"))
+    print("TOTAL DE MERCADOS:", match.get("market_count"))
+    print("GRUPOS:", match.get("group_status", {}).keys())
+
+    for quote in match.get("quotes", []):
                   group_id = quote.get("group_id", "?")
                   group_name = quote.get("group_name", "?")
                   label = quote.get("label", "")
