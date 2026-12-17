@@ -36,8 +36,8 @@ jobs:
           from datetime import datetime, timezone
 
           token = os.environ["FOOTBALL_DATA_TOKEN"]
-          competicoes = ["PL", "PD", "SA", "BL1", "FL1", "PPL"]
 
+          competicoes = ["PL", "PD", "SA", "BL1", "FL1", "PPL"]
           hoje = datetime.now(timezone.utc)
           epoca = hoje.year if hoje.month >= 7 else hoje.year - 1
 
@@ -70,7 +70,9 @@ jobs:
                       jogos = dados.get("matches", [])
 
                       if not jogos:
-                          raise RuntimeError("A API não devolveu jogos.")
+                          raise RuntimeError(
+                              "A API não devolveu jogos."
+                          )
 
                       todos_jogos.extend(jogos)
 
@@ -112,14 +114,17 @@ jobs:
                           "falhou:",
                           str(erro)
                       )
-                      time.sleep(10 * (tentativa + 1))
+
+                      if tentativa < 2:
+                          time.sleep(10 * (tentativa + 1))
 
               if not sucesso:
                   erros.append(codigo)
 
           if erros:
               raise RuntimeError(
-                  "Recolha incompleta: " + ", ".join(erros)
+                  "Recolha incompleta: "
+                  + ", ".join(erros)
                   + ". O ficheiro anterior foi preservado."
               )
 
@@ -192,7 +197,9 @@ jobs:
                           "A MoviOdds ainda está a carregar os dados."
                       )
 
-                  if not dados.get("matches"):
+                  jogos = dados.get("matches", [])
+
+                  if not jogos:
                       raise RuntimeError(
                           "A MoviOdds não devolveu jogos."
                       )
@@ -201,8 +208,10 @@ jobs:
 
               except Exception as erro:
                   print(
-                      "Tentativa", tentativa + 1,
-                      "falhou:", str(erro)
+                      "Tentativa",
+                      tentativa + 1,
+                      "falhou:",
+                      str(erro)
                   )
 
                   if tentativa == 2:
@@ -213,9 +222,9 @@ jobs:
           jogos = dados.get("matches", [])
 
           mercados = []
-          total_1x = 0
-          total_x2 = 0
+          total_dupla = 0
           total_over15 = 0
+          total_grupo981 = 0
 
           for jogo in jogos:
               if jogo.get("in_play"):
@@ -226,39 +235,48 @@ jobs:
 
               cotacoes_validas = []
 
-              for quote in jogo.get("quotes", []):
-                  grupo = str(quote.get("group_id", ""))
-                  selecao = str(quote.get("n2", "")).upper()
+              for cotacao in jogo.get("quotes", []):
+                  grupo = str(cotacao.get("group_id", ""))
+                  selecao = str(cotacao.get("n2", "")).upper()
 
-                  # Mercado 1: Dupla hipótese 1X e X2
-                  if grupo == "10114" and selecao in ("1X", "X2"):
-                      cotacoes_validas.append(quote)
+                  if grupo == "10114":
+                      if selecao in ["1X", "X2"]:
+                          cotacoes_validas.append(cotacao)
+                          total_dupla += 1
 
-                      if selecao == "1X":
-                          total_1x += 1
-                      else:
-                          total_x2 += 1
+                  elif grupo == "981":
+                      # Guardar todas as linhas deste grupo
+                      # para confirmar se existe Over 1.5.
+                      cotacoes_validas.append(cotacao)
+                      total_grupo981 += 1
 
-                  # Mercado 2: Mais de 1,5 golos
-                                    elif grupo == "981":
-                      cotacoes_validas.append(quote)
+                      linha = str(
+                          cotacao.get("line", "")
+                      ).replace(",", ".")
 
-                      if (
-                          str(quote.get("side", "")).lower() == "over"
-                          and str(quote.get("line", "")) == "1.5"
-                      ):
+                      lado = str(
+                          cotacao.get("side", "")
+                      ).lower()
+
+                      if lado == "over" and linha == "1.5":
                           total_over15 += 1
 
               if cotacoes_validas:
-                  jogo_filtrado = dict(jogo)
-                  jogo_filtrado["quotes"] = cotacoes_validas
-                  mercados.append(jogo_filtrado)
+                  mercados.append({
+                      **jogo,
+                      "quotes": cotacoes_validas
+                  })
+
+          if not mercados:
+              raise RuntimeError(
+                  "Não foram encontrados mercados dos grupos "
+                  "10114 ou 981. O ficheiro anterior foi preservado."
+              )
 
           resultado = {
               "updatedAt": datetime.now(timezone.utc).isoformat(),
               "source": "MoviOdds",
               "site": dados.get("site"),
-              "markets": ["Double Chance 1X", "Double Chance X2", "Over 1.5"],
               "matches": mercados
           }
 
@@ -274,54 +292,60 @@ jobs:
                   separators=(",", ":")
               )
 
-          print("\n===== RESULTADO DA RECOLHA =====")
+          print("")
+          print("===== RESULTADO DA RECOLHA =====")
           print("Jogos recebidos:", len(jogos))
           print("Jogos com mercados pretendidos:", len(mercados))
-          print("Dupla hipótese 1X:", total_1x)
-          print("Dupla hipótese X2:", total_x2)
-          print("Mais de 1,5 golos:", total_over15)
+          print("Dupla hipótese 1X/X2:", total_dupla)
+          print("Cotações do grupo 981:", total_grupo981)
+          print("Mais de 1,5 golos (Over 1.5):", total_over15)
 
           if total_over15 == 0:
               print(
-                  "AVISO: Não foram encontradas cotações Over 1.5. "
-                  "Não foram utilizadas outras linhas."
+                  "AVISO: Não foram encontradas cotações Over 1.5."
               )
 
           print("Ficheiro data/odds.json criado.")
           PY
 
-      - name: Resumo dos mercados guardados
+      - name: Resumo dos mercados MoviOdds
         run: |
           python - <<'PY'
           import json
-          from collections import Counter
+          from collections import defaultdict
 
           with open("data/odds.json", encoding="utf-8") as f:
               data = json.load(f)
 
-          contagem = Counter()
+          grupos = defaultdict(set)
 
           for jogo in data.get("matches", []):
-              for quote in jogo.get("quotes", []):
-                  grupo = str(quote.get("group_id", ""))
-                  n2 = str(quote.get("n2", "")).upper()
+              for cotacao in jogo.get("quotes", []):
+                  grupo_id = cotacao.get("group_id", "?")
+                  grupo_nome = cotacao.get("group_name", "?")
+                  selecao = cotacao.get("n2", "")
+                  etiqueta = cotacao.get("label", "")
+                  linha = cotacao.get("line", "")
+                  lado = cotacao.get("side", "")
+                  odd = cotacao.get("odds_dec", "")
 
-                  if grupo == "10114" and n2 in ("1X", "X2"):
-                      contagem[n2] += 1
+                  grupos[(grupo_id, grupo_nome)].add(
+                      f"{selecao} | {etiqueta} | "
+                      f"{lado} {linha} | odd {odd}"
+                  )
 
-                  elif grupo == "981":
-                      if (
-                          str(quote.get("side", "")).lower() == "over"
-                          and str(quote.get("line", "")) == "1.5"
-                      ):
-                          contagem["OVER 1.5"] += 1
+          print("\n===== MERCADOS ENCONTRADOS =====")
 
-          print("\n===== MERCADOS FINAIS =====")
-          print("1X:", contagem["1X"])
-          print("X2:", contagem["X2"])
-          print("Over 1.5:", contagem["OVER 1.5"])
-          print("Total de jogos:", len(data.get("matches", [])))
-          print("\nApenas os mercados pretendidos foram guardados.")
+          for (grupo_id, grupo_nome), selecoes in sorted(
+              grupos.items(), key=lambda item: str(item[0][0])
+          ):
+              print(f"\nGrupo {grupo_id}: {grupo_nome}")
+
+              for selecao in sorted(selecoes):
+                  print("  -", selecao)
+
+          print("\n===== TOTAL DE GRUPOS =====")
+          print(len(grupos))
           PY
 
       - name: Guardar dados no repositório
