@@ -1,371 +1,453 @@
 
-name: Atualizar jogos Football Edge
-
-on:
-  schedule:
-    - cron: "23 */6 * * *"
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  update:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Obter repositório
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Preparar Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Recolher jogos e resultados
-        env:
-          FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
-        run: |
-          python - <<'PY'
-          import os
-          import json
-          import time
-          import urllib.request
-          from datetime import datetime, timezone
-
-          token = os.environ["FOOTBALL_DATA_TOKEN"]
-
-          competicoes = ["PL", "PD", "SA", "BL1", "FL1", "PPL"]
-          hoje = datetime.now(timezone.utc)
-          epoca = hoje.year if hoje.month >= 7 else hoje.year - 1
-
-          todos_jogos = []
-          resumo = {}
-          erros = []
-
-          for codigo in competicoes:
-              url = (
-                  "https://api.football-data.org/v4/competitions/"
-                  + codigo
-                  + "/matches?season="
-                  + str(epoca)
-              )
-
-              sucesso = False
-
-              for tentativa in range(3):
-                  try:
-                      pedido = urllib.request.Request(
-                          url,
-                          headers={"X-Auth-Token": token}
-                      )
-
-                      with urllib.request.urlopen(
-                          pedido, timeout=60
-                      ) as resposta:
-                          dados = json.loads(resposta.read())
-
-                      jogos = dados.get("matches", [])
-
-                      if not jogos:
-                          raise RuntimeError(
-                              "A API não devolveu jogos."
-                          )
-
-                      todos_jogos.extend(jogos)
-
-                      terminados = [
-                          j for j in jogos
-                          if j.get("status") == "FINISHED"
-                      ]
-
-                      datas = [
-                          j.get("utcDate")
-                          for j in jogos
-                          if j.get("utcDate")
-                      ]
-
-                      resumo[codigo] = {
-                          "total": len(jogos),
-                          "terminados": len(terminados),
-                          "primeiraData": min(datas) if datas else None,
-                          "ultimaData": max(datas) if datas else None
-                      }
-
-                      print(
-                          codigo,
-                          "OK:",
-                          len(jogos),
-                          "jogos;",
-                          len(terminados),
-                          "terminados"
-                      )
-
-                      sucesso = True
-                      break
-
-                  except Exception as erro:
-                      print(
-                          codigo,
-                          "tentativa",
-                          tentativa + 1,
-                          "falhou:",
-                          str(erro)
-                      )
-
-                      if tentativa < 2:
-                          time.sleep(10 * (tentativa + 1))
-
-              if not sucesso:
-                  erros.append(codigo)
-
-          if erros:
-              raise RuntimeError(
-                  "Recolha incompleta: "
-                  + ", ".join(erros)
-                  + ". O ficheiro anterior foi preservado."
-              )
-
-          resultado = {
-              "updatedAt": hoje.isoformat(),
-              "season": epoca,
-              "competitions": resumo,
-              "matches": todos_jogos,
-              "errors": []
-          }
-
-          os.makedirs("data", exist_ok=True)
-
-          with open(
-              "data/matches.json", "w", encoding="utf-8"
-          ) as ficheiro:
-              json.dump(
-                  resultado,
-                  ficheiro,
-                  ensure_ascii=False,
-                  separators=(",", ":")
-              )
-
-          print("Total de jogos:", len(todos_jogos))
-          print("As seis competições foram recolhidas.")
-          PY
-
-      - name: Recolher odds da MoviOdds
-        env:
-          MOVIODDS_API_KEY: ${{ secrets.MOVIODDS_API_KEY }}
-        run: |
-          python - <<'PY'
-          import os
-          import json
-          import gzip
-          import time
-          import urllib.request
-          from datetime import datetime, timezone
-
-          chave = os.environ["MOVIODDS_API_KEY"]
-          url = "https://moviodds.com/odds?sport=soccer"
-
-          dados = None
-
-          for tentativa in range(3):
-              try:
-                  pedido = urllib.request.Request(
-                      url,
-                      headers={
-                          "X-API-Key": chave,
-                          "Accept": "application/json",
-                          "Accept-Encoding": "gzip"
-                      }
-                  )
-
-                  with urllib.request.urlopen(
-                      pedido, timeout=180
-                  ) as resposta:
-                      conteudo = resposta.read()
-
-                      if resposta.headers.get(
-                          "Content-Encoding", ""
-                      ).lower() == "gzip":
-                          conteudo = gzip.decompress(conteudo)
-
-                  dados = json.loads(conteudo)
-
-                  if dados.get("warming"):
-                      raise RuntimeError(
-                          "A MoviOdds ainda está a carregar."
-                      )
-
-                  if not dados.get("matches"):
-                      raise RuntimeError(
-                          "A MoviOdds não devolveu jogos."
-                      )
-
-                  break
-
-              except Exception as erro:
-                  print(
-                      "Tentativa",
-                      tentativa + 1,
-                      "falhou:",
-                      str(erro)
-                  )
-
-                  if tentativa == 2:
-                      raise
-
-                  time.sleep(30)
-
-          jogos = dados.get("matches", [])
-
-          mercados = []
-          total_dupla = 0
-          total_over25 = 0
-          linhas_over = {}
-          jogos_over25 = []
-
-          for jogo in jogos:
-              if jogo.get("in_play"):
-                  continue
-
-              if jogo.get("virtual") is True:
-                  continue
-
-              cotacoes_validas = []
-
-              for cotacao in jogo.get("quotes", []):
-                  grupo = str(cotacao.get("group_id", ""))
-                  selecao = str(
-                      cotacao.get("n2", "")
-                  ).upper()
-
-                  if grupo == "10114":
-                      if selecao in ["1X", "X2", "12"]:
-                          cotacoes_validas.append(cotacao)
-                          total_dupla += 1
-
-                  elif grupo == "981":
-                      linha = str(
-                          cotacao.get(
-                              "line",
-                              cotacao.get("handicap", "")
-                          )
-                      ).replace(",", ".")
-
-                      lado = str(
-                          cotacao.get("side", "")
-                      ).lower()
-
-                      if linha == "2.5" and lado in ["over", "under"]:
-                          cotacoes_validas.append(cotacao)
-
-                          if lado == "over":
-                              total_over25 += 1
-                              jogos_over25.append(
-                                  jogo.get("home", "?")
-                                  + " - "
-                                  + jogo.get("away", "?")
-                              )
-
-                              linhas_over[linha] = (
-                                  linhas_over.get(linha, 0) + 1
-                              )
-
-              if cotacoes_validas:
-                  mercados.append({
-                      **jogo,
-                      "quotes": cotacoes_validas
-                  })
-
-          if not mercados:
-              raise RuntimeError(
-                  "Não foram encontrados mercados válidos."
-              )
-
-          resultado = {
-              "updatedAt": datetime.now(timezone.utc).isoformat(),
-              "source": "MoviOdds",
-              "site": dados.get("site"),
-              "matches": mercados
-          }
-
-          os.makedirs("data", exist_ok=True)
-
-          with open(
-              "data/odds.json", "w", encoding="utf-8"
-          ) as ficheiro:
-              json.dump(
-                  resultado,
-                  ficheiro,
-                  ensure_ascii=False,
-                  separators=(",", ":")
-              )
-
-          print("")
-          print("===== DIAGNÓSTICO MOVIODDS =====")
-          print("Jogos recebidos:", len(jogos))
-          print("Jogos com mercados:", len(mercados))
-          print("Cotações Dupla Hipótese (1X/X2/12):", total_dupla)
-          print("Linhas Over disponíveis:", linhas_over)
-          print("Total de Over 2.5:", total_over25)
-
-          print("Jogos com Over 2.5:")
-          for nome in jogos_over25[:30]:
-              print("-", nome)
-
-          print("Ficheiro data/odds.json criado.")
-          PY
-
-      - name: Resumo dos mercados MoviOdds
-        run: |
-          python - <<'PY'
-          import json
-          from collections import defaultdict
-
-          with open("data/odds.json", encoding="utf-8") as f:
-              data = json.load(f)
-
-          grupos = defaultdict(set)
-
-          for jogo in data.get("matches", []):
-              for cotacao in jogo.get("quotes", []):
-                  grupo_id = cotacao.get("group_id", "?")
-                  grupo_nome = cotacao.get("group_name", "?")
-                  selecao = cotacao.get("n2", "")
-                  etiqueta = cotacao.get("label", "")
-                  linha = cotacao.get("line", "")
-                  lado = cotacao.get("side", "")
-                  odd = cotacao.get("odds_dec", "")
-
-                  grupos[(grupo_id, grupo_nome)].add(
-                      f"{selecao} | {etiqueta} | "
-                      f"{lado} {linha} | odd {odd}"
-                  )
-
-          print("\n===== MERCADOS ENCONTRADOS =====")
-
-          for (grupo_id, grupo_nome), selecoes in sorted(
-              grupos.items(), key=lambda item: str(item[0][0])
-          ):
-              print(f"\nGrupo {grupo_id}: {grupo_nome}")
-
-              for selecao in sorted(selecoes):
-                  print("  -", selecao)
-
-          print("\n===== TOTAL DE GRUPOS =====")
-          print(len(grupos))
-          PY
-
-      - name: Guardar dados no repositório
-        run: |
-          git config user.name "Football Edge Bot"
-          git config user.email "actions@github.com"
-
-          git add data/matches.json data/odds.json
-
-          git diff --cached --quiet || git commit -m "Atualizar jogos e odds"
-
-          git pull --rebase origin main
-
-          git push origin main
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090d12">
+<title>Football Edge</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d12;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:25px 20px 15px}
+.logo{font-size:25px;font-weight:900;letter-spacing:1px}
+.logo span{color:#39df91}
+.sub{color:#8995a5;font-size:13px;margin-top:5px}
+main{padding:0 16px 35px;max-width:780px;margin:auto}
+.panel{background:#121a23;border:1px solid #25313d;border-radius:15px;padding:16px;margin:12px 0}
+h2{font-size:17px;margin:0 0 12px}
+h3{font-size:14px;margin:15px 0 8px}
+.muted{color:#91a0b1;font-size:12px}
+.status{display:inline-block;background:#193c30;color:#61e6a5;padding:6px 10px;border-radius:20px;font-size:11px;font-weight:bold}
+button{background:#39df91;color:#07130d;border:0;border-radius:9px;padding:11px 15px;font-weight:800;cursor:pointer}
+.match{padding:15px 0;border-bottom:1px solid #293541}
+.match:last-child{border:0}
+.teams{font-weight:750;font-size:15px;margin-bottom:6px}
+.meta{font-size:11px;color:#91a0b1;margin-bottom:10px}
+.stats,.probs{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:10px}
+.stat,.prob{background:#0b1118;padding:9px;border-radius:9px;text-align:center}
+.stat b,.prob b{display:block;font-size:17px;color:#43e49a}
+.stat small,.prob small{font-size:10px;color:#9aa7b5}
+.probs{grid-template-columns:repeat(2,1fr)}
+.tag{font-size:11px;color:#43e49a;margin-top:9px}
+.empty{padding:18px 5px;text-align:center;color:#91a0b1;font-size:13px}
+.opportunity{background:#10291f;border:1px solid #236443;border-radius:10px;padding:12px;margin-top:12px}
+.no-value{background:#28251a;border:1px solid #66572b;border-radius:10px;padding:12px;margin-top:12px}
+.metric{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:12px}
+.good{color:#61e6a5}
+.bad{color:#ff9b9b}
+.history-row{padding:10px 0;border-bottom:1px solid #293541;font-size:12px}
+footer{text-align:center;color:#667483;font-size:11px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">FOOTBALL <span>EDGE</span></div>
+ <div class="sub">Análise quantitativa · Identificação de valor</div>
+</header>
+<main>
+ <section class="panel">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+   <div>
+    <h2>Centro de análise</h2>
+    <div class="muted" id="updated">A carregar dados...</div>
+   </div>
+   <span class="status" id="status">A LIGAR</span>
+  </div>
+  <button style="margin-top:14px" onclick="loadData()">Atualizar dados</button>
+ </section>
+
+ <section class="panel">
+  <h2>Jogos de hoje</h2>
+  <div id="today"><div class="empty">A carregar...</div></div>
+ </section>
+
+ <section class="panel">
+  <h2>Oportunidades Football Edge</h2>
+  <div class="muted">Máximo de três oportunidades. Só são apresentadas quando existem dados e odds compatíveis.</div>
+  <div id="opportunities"><div class="empty">A preparar análise...</div></div>
+ </section>
+
+ <section class="panel">
+  <h2>Próximos jogos — análise estatística</h2>
+  <div id="analysis"><div class="empty">A preparar análises...</div></div>
+ </section>
+
+ <section class="panel">
+  <h2>Histórico e desempenho</h2>
+  <div class="muted">Previsões guardadas neste navegador antes do início dos jogos.</div>
+  <div id="performance"></div>
+  <div id="history"></div>
+ </section>
+
+ <section class="panel">
+  <h2>Metodologia</h2>
+  <p class="muted">Mercados analisados: Dupla Hipótese 1X/X2 e Mais de 2,5 golos.</p>
+  <p class="muted">O modelo usa resultados anteriores, ponderação temporal e distribuição de Poisson.</p>
+  <p class="muted">EV = (probabilidade estimada × odd) - 1.</p>
+  <p class="muted">Uma oportunidade exige EV superior a 3%, odds compatíveis e amostra mínima. Este limiar é experimental.</p>
+  <p class="muted">A aplicação não garante resultados. O histórico local não é uma auditoria independente nem sincroniza entre dispositivos.</p>
+ </section>
+</main>
+<footer>FOOTBALL EDGE · Análise estatística · Joga com responsabilidade</footer>
+
+<script>
+const LEAGUES={
+ PL:"Premier League",PD:"La Liga",SA:"Serie A",
+ BL1:"Bundesliga",FL1:"Ligue 1",PPL:"Primeira Liga"
+};
+const STORAGE_KEY="footballEdgePredictionsV2";
+let allMatches=[];
+let allOdds=[];
+let history=loadHistory();
+
+function loadHistory(){
+ try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||"[]")}
+ catch(e){return []}
+}
+function saveHistory(){
+ localStorage.setItem(STORAGE_KEY,JSON.stringify(history));
+}
+function esc(v){
+ return String(v??"").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+function finished(m){
+ return m.status==="FINISHED" &&
+ Number.isFinite(m.score?.fullTime?.home) &&
+ Number.isFinite(m.score?.fullTime?.away);
+}
+function localDate(v){
+ return new Intl.DateTimeFormat("en-CA",{
+ timeZone:"Europe/Lisbon",year:"numeric",month:"2-digit",day:"2-digit"
+ }).format(new Date(v));
+}
+function dateLabel(v){
+ return new Date(v).toLocaleString("pt-PT",{
+ timeZone:"Europe/Lisbon",day:"2-digit",month:"2-digit",
+ hour:"2-digit",minute:"2-digit"
+ });
+}
+function matchKey(m){
+ return String(m.id||[m.competition,m.homeTeam?.name,m.awayTeam?.name,m.utcDate].join("_"));
+}
+function getTeamMatches(team,league){
+ return allMatches.filter(m=>
+ m.competition===league&&finished(m)&&
+ (m.homeTeam?.name===team||m.awayTeam?.name===team)
+ ).sort((a,b)=>new Date(b.utcDate)-new Date(a.utcDate));
+}
+function weightedAverage(values){
+ if(!values.length)return null;
+ let sum=0,weights=0;
+ values.forEach((v,i)=>{
+ const w=Math.exp(-.12*i);
+ sum+=v*w;weights+=w;
+ });
+ return sum/weights;
+}
+function teamStats(team,league){
+ const games=getTeamMatches(team,league).slice(0,10);
+ if(games.length<5)return null;
+ const scored=[],conceded=[],hs=[],hc=[],as=[],ac=[];
+ let wins=0,draws=0,losses=0;
+ games.forEach(m=>{
+ const home=m.homeTeam.name===team;
+ const gf=home?m.score.fullTime.home:m.score.fullTime.away;
+ const ga=home?m.score.fullTime.away:m.score.fullTime.home;
+ scored.push(gf);conceded.push(ga);
+ if(gf>ga)wins++;else if(gf===ga)draws++;else losses++;
+ if(home){hs.push(gf);hc.push(ga)}else{as.push(gf);ac.push(ga)}
+ });
+ return {
+ count:games.length,wins,draws,losses,
+ scored:weightedAverage(scored),conceded:weightedAverage(conceded),
+ recent5Scored:weightedAverage(scored.slice(0,5)),
+ recent5Conceded:weightedAverage(conceded.slice(0,5)),
+ homeScored:hs.length>=2?weightedAverage(hs):null,
+ homeConceded:hc.length>=2?weightedAverage(hc):null,
+ awayScored:as.length>=2?weightedAverage(as):null,
+ awayConceded:ac.length>=2?weightedAverage(ac):null
+ };
+}
+function leagueStats(league){
+ const games=allMatches.filter(m=>m.competition===league&&finished(m));
+ if(games.length<10)return null;
+ return {
+ home:games.reduce((s,m)=>s+m.score.fullTime.home,0)/games.length,
+ away:games.reduce((s,m)=>s+m.score.fullTime.away,0)/games.length
+ };
+}
+function poisson(lambda,k){
+ let p=Math.exp(-lambda);
+ for(let i=1;i<=k;i++)p*=lambda/i;
+ return p;
+}
+function estimate(home,away,league){
+ const h=teamStats(home,league),a=teamStats(away,league),l=leagueStats(league);
+ if(!h||!a||!l)return null;
+ const ha=h.homeScored??h.scored;
+ const hd=h.homeConceded??h.conceded;
+ const aa=a.awayScored??a.scored;
+ const ad=a.awayConceded??a.conceded;
+ const hr=Math.max(.15,Math.min(3.8,l.home*Math.sqrt((ha/l.home)*(ad/l.home))));
+ const ar=Math.max(.15,Math.min(3.8,l.away*Math.sqrt((aa/l.away)*(hd/l.away))));
+ let ph=0,pd=0,pa=0,over=0,total=0;
+ for(let i=0;i<=10;i++)for(let j=0;j<=10;j++){
+ const p=poisson(hr,i)*poisson(ar,j);total+=p;
+ if(i>j)ph+=p;else if(i===j)pd+=p;else pa+=p;
+ if(i+j>2)over+=p;
+ }
+ return {
+ h,a,ph:ph/total,pd:pd/total,pa:pa/total,
+ over:over/total,
+ coverage:Math.min(100,Math.round((h.count+a.count)*5))
+ };
+}
+function pct(v){return Math.round(v*100)+"%"}
+function normName(v){
+ return String(v||"").toLowerCase()
+ .normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+ .replace(/[^a-z0-9]/g,"");
+}
+function getOddsRows(data){
+ if(Array.isArray(data))return data;
+ if(Array.isArray(data?.matches))return data.matches;
+ if(Array.isArray(data?.data))return data.data;
+ return [];
+}
+function quoteList(match){
+ if(Array.isArray(match.quotes))return match.quotes;
+ if(Array.isArray(match.odds))return match.odds;
+ return [];
+}
+function findOddsMatch(m){
+ const home=normName(m.homeTeam?.name),away=normName(m.awayTeam?.name);
+ const kickoff=new Date(m.utcDate).getTime();
+ const candidates=allOdds.filter(o=>{
+ const oh=normName(o.home||o.home_team||o.homeTeam);
+ const oa=normName(o.away||o.away_team||o.awayTeam);
+ if(!oh||!oa)return false;
+ const same=(oh===home&&oa===away)||(oh.includes(home)&&oa.includes(away))||(home.includes(oh)&&away.includes(oa));
+ if(!same)return false;
+ const date=o.date||o.utcDate||o.start_time||o.kickoff;
+ if(!date)return false;
+ return Math.abs(new Date(date).getTime()-kickoff)<6*60*60*1000;
+ });
+ return candidates.length===1?candidates[0]:null;
+}
+function getQuote(q,market,side){
+ const group=String(q.group_id||q.market_id||"");
+ if(market==="dc"){
+  return group==="10114"&&String(q.n2||"")===side;
+ }
+ return group==="981"&&String(q.side||"").toLowerCase()==="over"&&
+ String(q.line||q.handicap||"")==="2.5";
+}
+function getMarketOdds(m){
+ const feed=findOddsMatch(m);
+ if(!feed)return null;
+ const quotes=quoteList(feed);
+ const dc={};
+ quotes.forEach(q=>{
+  const selection=String(q.n2||"");
+  if(["1X","X2","12"].includes(selection)&&getQuote(q,"dc",selection))
+   dc[selection]=Number(q.odds_dec);
+ });
+ const overQuote=quotes.find(q=>getQuote(q,"over","Over"));
+ const underQuote=quotes.find(q=>
+ String(q.group_id||q.market_id||"")==="981"&&
+ String(q.side||"").toLowerCase()==="under"&&
+ String(q.line||q.handicap||"")==="2.5"
+ );
+ return {
+ dc,over:overQuote?Number(overQuote.odds_dec):null,
+ under:underQuote?Number(underQuote.odds_dec):null
+ };
+}
+function validOdd(v){return Number.isFinite(v)&&v>1&&v<1000}
+function marketsFor(m,s){
+ const o=getMarketOdds(m);
+ if(!o)return [];
+ const out=[];
+ if(validOdd(o.dc["1X"])&&validOdd(o.dc.X2)&&validOdd(o.dc["12"])){
+  const raw={"1X":1/o.dc["1X"],"X2":1/o.dc.X2,"12":1/o.dc["12"]};
+  const sum=raw["1X"]+raw.X2+raw["12"];
+  out.push({
+  name:"Dupla Hipótese 1X",prob:s.ph+s.pd,odd:o.dc["1X"],
+  marketProb:raw["1X"]/sum
+  });
+  out.push({
+  name:"Dupla Hipótese X2",prob:s.pd+s.pa,odd:o.dc.X2,
+  marketProb:raw.X2/sum
+  });
+ }
+ if(validOdd(o.over)&&validOdd(o.under)){
+  const pOver=1/o.over,pUnder=1/o.under,sum=pOver+pUnder;
+  out.push({
+  name:"Mais de 2,5 golos",prob:s.over,odd:o.over,
+  marketProb:pOver/sum
+  });
+ }
+ return out.map(x=>({
+ ...x,fair:1/x.prob,ev:x.prob*x.odd-1,
+ edge:x.prob-x.marketProb
+ }));
+}
+function statsHTML(s){
+ return `<div class="stats">
+ <div class="stat"><b>${s.count}</b><small>Jogos analisados</small></div>
+ <div class="stat"><b>${s.scored.toFixed(2)}</b><small>Golos marcados/jogo</small></div>
+ <div class="stat"><b>${s.conceded.toFixed(2)}</b><small>Golos sofridos/jogo</small></div>
+ </div><div class="muted" style="margin-top:8px">
+ Forma: ${s.wins}V · ${s.draws}E · ${s.losses}D
+ </div>`;
+}
+function renderMatch(m){
+ const h=m.homeTeam?.name||"Casa",a=m.awayTeam?.name||"Fora";
+ const score=finished(m)?` · ${m.score.fullTime.home}-${m.score.fullTime.away}`:"";
+ return `<div class="match"><div class="teams">${esc(h)}${score} - ${esc(a)}</div>
+ <div class="meta">${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}</div></div>`;
+}
+function renderAnalysis(m){
+ const h=m.homeTeam.name,a=m.awayTeam.name,s=estimate(h,a,m.competition);
+ if(!s)return "";
+ const odds=findOddsMatch(m);
+ const markets=marketsFor(m,s);
+ const saved=history.some(x=>x.key===matchKey(m));
+ return `<div class="match">
+ <div class="teams">${esc(h)} - ${esc(a)}</div>
+ <div class="meta">${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}</div>
+ <div class="muted">Casa</div>${statsHTML(s.h)}
+ <div class="muted" style="margin-top:10px">Fora</div>${statsHTML(s.a)}
+ <h3>Probabilidades estimadas</h3>
+ <div class="probs">
+ <div class="prob"><b>${pct(s.ph+s.pd)}</b><small>Dupla hipótese 1X</small></div>
+ <div class="prob"><b>${pct(s.pd+s.pa)}</b><small>Dupla hipótese X2</small></div>
+ <div class="prob"><b>${pct(s.over)}</b><small>Mais de 2,5</small></div>
+ <div class="prob"><b>${s.coverage}/100</b><small>Cobertura da amostra</small></div>
+ </div>
+ ${!odds?'<div class="empty">Sem correspondência segura de odds na fonte.</div>':
+ markets.length?markets.map(x=>`<div class="metric"><span>${esc(x.name)} · Odd ${x.odd.toFixed(2)}</span><b class="${x.ev>.03?"good":"bad"}">EV ${(x.ev*100).toFixed(1)}%</b></div>`).join(""):
+ '<div class="empty">Odds completas indisponíveis para estes mercados.</div>'}
+ ${saved?'<div class="tag">Previsão já guardada.</div>':
+ markets.length?`<button style="margin-top:10px" onclick="savePrediction('${matchKey(m)}')">Guardar melhor previsão</button>`:""}
+ </div>`;
+}
+function renderOpportunities(){
+ const list=[];
+ allMatches.filter(m=>new Date(m.utcDate)>new Date()&&
+ !["CANCELLED","POSTPONED","SUSPENDED"].includes(m.status))
+ .forEach(m=>{
+ const s=estimate(m.homeTeam.name,m.awayTeam.name,m.competition);
+ if(!s||s.coverage<75)return;
+ marketsFor(m,s).forEach(x=>{
+ if(x.ev>.03)list.push({m,s,x});
+ });
+ });
+ list.sort((a,b)=>b.x.ev-a.x.ev);
+ const chosen=list.slice(0,3);
+ document.getElementById("opportunities").innerHTML=chosen.length?
+ chosen.map(({m,s,x})=>`<div class="opportunity">
+ <b>${esc(m.homeTeam.name)} - ${esc(m.awayTeam.name)}</b>
+ <div class="meta">${esc(LEAGUES[m.competition]||m.competition)} · ${dateLabel(m.utcDate)}</div>
+ <div style="font-weight:800;margin:8px 0">${esc(x.name)}</div>
+ <div class="metric"><span>Probabilidade estimada</span><b>${pct(x.prob)}</b></div>
+ <div class="metric"><span>Odd disponível</span><b>${x.odd.toFixed(2)}</b></div>
+ <div class="metric"><span>Odd justa</span><b>${x.fair.toFixed(2)}</b></div>
+ <div class="metric"><span>EV estimado</span><b class="good">${(x.ev*100).toFixed(1)}%</b></div>
+ <div class="muted">Amostra: ${s.coverage}/100. Critério experimental, não validado.</div>
+ </div>`).join(""):'<div class="empty">Sem oportunidades identificadas com os critérios atuais.</div>';
+}
+function savePrediction(key){
+ const m=allMatches.find(x=>matchKey(x)===key);
+ if(!m||new Date(m.utcDate)<=new Date())return;
+ if(history.some(x=>x.key===key)){alert("Já existe uma previsão guardada.");return;}
+ const s=estimate(m.homeTeam.name,m.awayTeam.name,m.competition);
+ if(!s)return;
+ const markets=marketsFor(m,s).sort((a,b)=>b.ev-a.ev);
+ const best=markets[0];
+ if(!best||best.ev<=.03){alert("Não existe EV superior a 3%.");return;}
+ history.push({
+ key,home:m.homeTeam.name,away:m.awayTeam.name,
+ league:m.competition,date:m.utcDate,
+ market:best.name,prob:best.prob,odd:best.odd,ev:best.ev,
+ settled:false,correct:null
+ });
+ saveHistory();renderPerformance();renderAnalysisList();renderOpportunities();
+}
+function settleHistory(){
+ let changed=false;
+ history.forEach(r=>{
+ if(r.settled)return;
+ const m=allMatches.find(x=>matchKey(x)===r.key);
+ if(!m||!finished(m))return;
+ const h=m.score.fullTime.home,a=m.score.fullTime.away;
+ if(r.market==="Dupla Hipótese 1X")r.correct=h>=a;
+ else if(r.market==="Dupla Hipótese X2")r.correct=a>=h;
+ else if(r.market==="Mais de 2,5 golos")r.correct=h+a>2;
+ else return;
+ r.result=h+"-"+a;r.settled=true;changed=true;
+ });
+ if(changed)saveHistory();
+}
+function renderPerformance(){
+ const settled=history.filter(x=>x.settled&&typeof x.correct==="boolean");
+ const correct=settled.filter(x=>x.correct).length;
+ const rate=settled.length?Math.round(correct/settled.length*100):null;
+ document.getElementById("performance").innerHTML=`
+ <div class="stats">
+ <div class="stat"><b>${history.length}</b><small>Previsões guardadas</small></div>
+ <div class="stat"><b>${settled.length}</b><small>Jogos avaliados</small></div>
+ <div class="stat"><b>${rate===null?"—":rate+"%"}</b><small>Taxa de acerto</small></div>
+ </div><div class="muted">${correct} acertos em ${settled.length} previsões avaliadas.</div>`;
+ document.getElementById("history").innerHTML=history.length?
+ history.slice().reverse().map(r=>`<div class="history-row">
+ <b>${esc(r.home)} - ${esc(r.away)}</b>
+ <div class="muted">${esc(r.market)} · Odd ${Number(r.odd).toFixed(2)} · EV ${(r.ev*100).toFixed(1)}%</div>
+ <div class="muted">${r.settled?"Resultado "+esc(r.result)+" · "+(r.correct?"Acertou":"Falhou"):"Por avaliar"}</div>
+ </div>`).join(""):'<div class="empty">Ainda não existem previsões guardadas.</div>';
+}
+function renderAnalysisList(){
+ const upcoming=allMatches.filter(m=>new Date(m.utcDate)>new Date()&&
+ !["CANCELLED","POSTPONED","SUSPENDED"].includes(m.status)).slice(0,12);
+ document.getElementById("analysis").innerHTML=upcoming.length?
+ upcoming.map(renderAnalysis).join(""):'<div class="empty">Não existem próximos jogos disponíveis.</div>';
+}
+async function loadData(){
+ const status=document.getElementById("status");
+ status.textContent="A ATUALIZAR";
+ try{
+ const [mr,or]=await Promise.all([
+ fetch("./data/matches.json?v="+Date.now()),
+ fetch("./data/odds.json?v="+Date.now())
+ ]);
+ if(!mr.ok)throw new Error("Não foi possível carregar matches.json");
+ if(!or.ok)throw new Error("Não foi possível carregar odds.json");
+ const data=await mr.json(),oddsData=await or.json();
+ allMatches=(data.matches||[]).map(m=>({
+ ...m,competition:m.competition?.code||m.competition||""
+ })).filter(m=>LEAGUES[m.competition]);
+ allOdds=getOddsRows(oddsData);
+ allMatches.sort((a,b)=>new Date(a.utcDate)-new Date(b.utcDate));
+ const today=allMatches.filter(m=>localDate(m.utcDate)===localDate(new Date()));
+ document.getElementById("today").innerHTML=today.length?
+ today.map(renderMatch).join(""):'<div class="empty">Não existem jogos registados para hoje.</div>';
+ settleHistory();renderAnalysisList();renderOpportunities();renderPerformance();
+ const done=allMatches.filter(finished).length;
+ document.getElementById("updated").textContent=
+ `${done} jogos concluídos · ${allMatches.length} jogos nas seis ligas · ${allOdds.length} jogos na fonte de odds`;
+ status.textContent="DADOS CARREGADOS";
+ }catch(e){
+ status.textContent="ERRO";
+ document.getElementById("updated").textContent=e.message;
+ document.getElementById("today").innerHTML='<div class="empty">Não foi possível carregar os dados.</div>';
+ document.getElementById("analysis").innerHTML='<div class="empty">Análise indisponível.</div>';
+ document.getElementById("opportunities").innerHTML='<div class="empty">Oportunidades indisponíveis.</div>';
+ }
+}
+loadData();
+</script>
+</body>
+</html>
