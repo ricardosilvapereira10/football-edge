@@ -194,12 +194,10 @@ jobs:
 
                   if dados.get("warming"):
                       raise RuntimeError(
-                          "A MoviOdds ainda está a carregar os dados."
+                          "A MoviOdds ainda está a carregar."
                       )
 
-                  jogos = dados.get("matches", [])
-
-                  if not jogos:
+                  if not dados.get("matches"):
                       raise RuntimeError(
                           "A MoviOdds não devolveu jogos."
                       )
@@ -207,12 +205,7 @@ jobs:
                   break
 
               except Exception as erro:
-                  print(
-                      "Tentativa",
-                      tentativa + 1,
-                      "falhou:",
-                      str(erro)
-                  )
+                  print("Tentativa", tentativa + 1, "falhou:", erro)
 
                   if tentativa == 2:
                       raise
@@ -224,13 +217,11 @@ jobs:
           mercados = []
           total_dupla = 0
           total_over15 = 0
-          total_grupo981 = 0
+          linhas_over = {}
+          jogos_over15 = []
 
           for jogo in jogos:
-              if jogo.get("in_play"):
-                  continue
-
-              if jogo.get("virtual") is True:
+              if jogo.get("in_play") or jogo.get("virtual") is True:
                   continue
 
               cotacoes_validas = []
@@ -239,27 +230,30 @@ jobs:
                   grupo = str(cotacao.get("group_id", ""))
                   selecao = str(cotacao.get("n2", "")).upper()
 
-                  if grupo == "10114":
-                      if selecao in ["1X", "X2"]:
-                          cotacoes_validas.append(cotacao)
-                          total_dupla += 1
+                  if grupo == "10114" and selecao in ["1X", "X2"]:
+                      cotacoes_validas.append(cotacao)
+                      total_dupla += 1
 
                   elif grupo == "981":
-                      # Guardar todas as linhas deste grupo
-                      # para confirmar se existe Over 1.5.
                       cotacoes_validas.append(cotacao)
-                      total_grupo981 += 1
 
                       linha = str(
-                          cotacao.get("line", "")
+                          cotacao.get("line", cotacao.get("handicap", ""))
                       ).replace(",", ".")
 
-                      lado = str(
-                          cotacao.get("side", "")
-                      ).lower()
+                      lado = str(cotacao.get("side", "")).lower()
 
-                      if lado == "over" and linha == "1.5":
-                          total_over15 += 1
+                      if lado == "over":
+                          linhas_over[linha] = (
+                              linhas_over.get(linha, 0) + 1
+                          )
+
+                          if linha == "1.5":
+                              total_over15 += 1
+                              jogos_over15.append(
+                                  jogo.get("home", "?") + " - " +
+                                  jogo.get("away", "?")
+                              )
 
               if cotacoes_validas:
                   mercados.append({
@@ -269,8 +263,7 @@ jobs:
 
           if not mercados:
               raise RuntimeError(
-                  "Não foram encontrados mercados dos grupos "
-                  "10114 ou 981. O ficheiro anterior foi preservado."
+                  "Não foram encontrados mercados válidos."
               )
 
           resultado = {
@@ -282,30 +275,30 @@ jobs:
 
           os.makedirs("data", exist_ok=True)
 
-          with open(
-              "data/odds.json", "w", encoding="utf-8"
-          ) as ficheiro:
+          with open("data/odds.json", "w", encoding="utf-8") as f:
               json.dump(
                   resultado,
-                  ficheiro,
+                  f,
                   ensure_ascii=False,
                   separators=(",", ":")
               )
 
           print("")
-          print("===== RESULTADO DA RECOLHA =====")
+          print("===== DIAGNÓSTICO MOVIODDS =====")
           print("Jogos recebidos:", len(jogos))
-          print("Jogos com mercados pretendidos:", len(mercados))
-          print("Dupla hipótese 1X/X2:", total_dupla)
-          print("Cotações do grupo 981:", total_grupo981)
-          print("Mais de 1,5 golos (Over 1.5):", total_over15)
+          print("Jogos com mercados:", len(mercados))
+          print("Cotações Dupla Hipótese:", total_dupla)
+          print("Linhas Over disponíveis:", linhas_over)
+          print("Total de Over 1.5:", total_over15)
+
+          print("Jogos com Over 1.5:")
+          for nome in jogos_over15[:30]:
+              print("-", nome)
 
           if total_over15 == 0:
-              print(
-                  "AVISO: Não foram encontradas cotações Over 1.5."
-              )
+              print("AVISO: Não foi encontrada nenhuma cotação Over 1.5.")
 
-          print("Ficheiro data/odds.json criado.")
+          print("Ficheiro odds.json atualizado.")
           PY
 
       - name: Resumo dos mercados MoviOdds
