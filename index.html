@@ -231,7 +231,7 @@ function findOddsMatch(m){
  if(!oh||!oa)return false;
  const same=(oh===home&&oa===away)||(oh.includes(home)&&oa.includes(away))||(home.includes(oh)&&away.includes(oa));
  if(!same)return false;
- const date=o.date||o.utcDate||o.start_time||o.kickoff;
+ const date=o.date||o.utcDate||o.start_time||o.kickoff||o.kickoff_utc;
  if(!date)return false;
  return Math.abs(new Date(date).getTime()-kickoff)<6*60*60*1000;
  });
