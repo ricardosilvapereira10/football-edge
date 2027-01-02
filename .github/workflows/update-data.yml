@@ -345,6 +345,42 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import re
+          import unicodedata
+          from difflib import SequenceMatcher
+          from datetime import datetime
+
+          def normalizar(nome):
+              nome = unicodedata.normalize("NFKD", nome or "")
+              nome = "".join(
+                  c for c in nome
+                  if not unicodedata.combining(c)
+              )
+              nome = nome.lower()
+              nome = re.sub(
+                  r"\b(fc|cf|sc|ac|afc|club|calcio)\b",
+                  "",
+                  nome
+              )
+              nome = re.sub(r"[^a-z0-9]", "", nome)
+              return nome
+
+          def semelhanca(a, b):
+              return SequenceMatcher(
+                  None,
+                  normalizar(a),
+                  normalizar(b)
+              ).ratio()
+
+          def data_utc(valor):
+              if not valor:
+                  return None
+              try:
+                  return datetime.fromisoformat(
+                      valor.replace("Z", "+00:00")
+                  )
+              except Exception:
+                  return None
 
           with open("data/matches.json", encoding="utf-8") as f:
               futebol = json.load(f)
@@ -355,43 +391,122 @@ jobs:
           jogos_futebol = futebol.get("matches", [])
           jogos_odds = moviodds.get("matches", [])
 
-          print("")
-          print("===== DIAGNÓSTICO DE CORRESPONDÊNCIA =====")
+          correspondencias = []
+          sem_correspondencia = []
+          ambiguos = []
 
-          print("\nJOGOS FOOTBALL-DATA")
-          print("Total:", len(jogos_futebol))
+          for jogo in jogos_futebol:
+              casa = jogo.get("homeTeam", {}).get("name", "")
+              fora = jogo.get("awayTeam", {}).get("name", "")
+              data = data_utc(jogo.get("utcDate"))
 
-          for jogo in jogos_futebol[:3]:
-              print("\nID:", jogo.get("id"))
-              print("Data:", jogo.get("utcDate"))
-              print("Casa:", jogo.get("homeTeam", {}).get("name"))
-              print("Fora:", jogo.get("awayTeam", {}).get("name"))
-              print("Campos disponíveis:", list(jogo.keys()))
+              candidatos = []
 
-          print("\nJOGOS MOVIODDS")
-          print("Total:", len(jogos_odds))
+              for odd in jogos_odds:
+                  casa_odd = odd.get("home", "")
+                  fora_odd = odd.get("away", "")
 
-          for jogo in jogos_odds[:3]:
-              print("\nCampos disponíveis:", list(jogo.keys()))
+                  score_casa = semelhanca(casa, casa_odd)
+                  score_fora = semelhanca(fora, fora_odd)
 
-              for campo in [
-                  "id", "event_id", "date", "datetime",
-                  "utcDate", "start_time", "commence_time",
-                  "home", "away", "home_team", "away_team"
-              ]:
-                  if campo in jogo:
-                      print(campo + ":", jogo[campo])
+                  if score_casa < 0.75 or score_fora < 0.75:
+                      continue
 
-              print("Exemplos de cotações:")
+                  data_odd = data_utc(odd.get("kickoff_utc"))
 
-              for cotacao in jogo.get("quotes", [])[:5]:
-                  print({
-                      "group_id": cotacao.get("group_id"),
-                      "n2": cotacao.get("n2"),
-                      "side": cotacao.get("side"),
-                      "line": cotacao.get("line"),
-                      "odds_dec": cotacao.get("odds_dec")
+                  if data and data_odd:
+                      diferenca = abs(
+                          (data - data_odd).total_seconds()
+                      ) / 3600
+
+                      if diferenca > 6:
+                          continue
+                  else:
+                      continue
+
+                  candidatos.append({
+                      "odd": odd,
+                      "score": (score_casa + score_fora) / 2,
+                      "diferenca_horas": diferenca
                   })
+
+              candidatos.sort(
+                  key=lambda x: (
+                      x["score"],
+                      -x["diferenca_horas"]
+                  ),
+                  reverse=True
+              )
+
+              if len(candidatos) == 1:
+                  correspondencias.append(
+                      (jogo, candidatos[0])
+                  )
+
+              elif len(candidatos) > 1:
+                  melhor = candidatos[0]
+                  segundo = candidatos[1]
+
+                  if melhor["score"] - segundo["score"] >= 0.05:
+                      correspondencias.append(
+                          (jogo, melhor)
+                      )
+                  else:
+                      ambiguos.append(jogo)
+
+              else:
+                  sem_correspondencia.append(jogo)
+
+          print("")
+          print("===== RESULTADO DA CORRESPONDÊNCIA =====")
+          print("Jogos Football-data:", len(jogos_futebol))
+          print("Jogos MoviOdds:", len(jogos_odds))
+          print("Correspondências únicas:", len(correspondencias))
+          print("Sem correspondência:", len(sem_correspondencia))
+          print("Correspondências ambíguas:", len(ambiguos))
+
+          print("\n===== EXEMPLOS DE CORRESPONDÊNCIAS =====")
+
+          for jogo, candidato in correspondencias[:20]:
+              odd = candidato["odd"]
+
+              print(
+                  jogo.get("homeTeam", {}).get("name"),
+                  "-",
+                  jogo.get("awayTeam", {}).get("name"),
+                  "|",
+                  odd.get("home"),
+                  "-",
+                  odd.get("away"),
+                  "|",
+                  "Semelhança:",
+                  round(candidato["score"] * 100, 1),
+                  "%",
+                  "|",
+                  "Diferença horária:",
+                  round(candidato["diferenca_horas"], 2),
+                  "h"
+              )
+
+          print("\n===== JOGOS SEM CORRESPONDÊNCIA =====")
+
+          for jogo in sem_correspondencia[:15]:
+              print(
+                  jogo.get("homeTeam", {}).get("name"),
+                  "-",
+                  jogo.get("awayTeam", {}).get("name"),
+                  "|",
+                  jogo.get("utcDate")
+              )
+
+          print("\n===== JOGOS AMBÍGUOS =====")
+
+          for jogo in ambiguos[:15]:
+              print(
+                  jogo.get("homeTeam", {}).get("name"),
+                  "-",
+                  jogo.get("awayTeam", {}).get("name")
+              )
 
           print("\n===== FIM DO DIAGNÓSTICO =====")
           PY
