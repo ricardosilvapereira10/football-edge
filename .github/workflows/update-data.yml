@@ -205,7 +205,12 @@ jobs:
                   break
 
               except Exception as erro:
-                  print("Tentativa", tentativa + 1, "falhou:", erro)
+                  print(
+                      "Tentativa",
+                      tentativa + 1,
+                      "falhou:",
+                      erro
+                  )
 
                   if tentativa == 2:
                       raise
@@ -341,20 +346,20 @@ jobs:
           print(len(grupos))
           PY
 
-      - name: Diagnóstico de correspondência entre jogos e odds
+      - name: Diagnóstico de cobertura dos próximos jogos
         run: |
           python - <<'PY'
           import json
           import re
           import unicodedata
+          from datetime import datetime, timezone, timedelta
           from difflib import SequenceMatcher
-          from datetime import datetime
+          from collections import Counter
 
           def normalizar(nome):
               nome = unicodedata.normalize("NFKD", nome or "")
               nome = "".join(
-                  c for c in nome
-                  if not unicodedata.combining(c)
+                  c for c in nome if not unicodedata.combining(c)
               )
               nome = nome.lower()
               nome = re.sub(
@@ -362,14 +367,11 @@ jobs:
                   "",
                   nome
               )
-              nome = re.sub(r"[^a-z0-9]", "", nome)
-              return nome
+              return re.sub(r"[^a-z0-9]", "", nome)
 
           def semelhanca(a, b):
               return SequenceMatcher(
-                  None,
-                  normalizar(a),
-                  normalizar(b)
+                  None, normalizar(a), normalizar(b)
               ).ratio()
 
           def data_utc(valor):
@@ -388,125 +390,133 @@ jobs:
           with open("data/odds.json", encoding="utf-8") as f:
               moviodds = json.load(f)
 
-          jogos_futebol = futebol.get("matches", [])
-          jogos_odds = moviodds.get("matches", [])
+          jogos = futebol.get("matches", [])
+          odds = moviodds.get("matches", [])
 
-          correspondencias = []
-          sem_correspondencia = []
-          ambiguos = []
+          agora = datetime.now(timezone.utc)
 
-          for jogo in jogos_futebol:
+          datas_futebol = [
+              data_utc(j.get("utcDate")) for j in jogos
+          ]
+          datas_futebol = [d for d in datas_futebol if d]
+
+          datas_odds = [
+              data_utc(j.get("kickoff_utc")) for j in odds
+          ]
+          datas_odds = [d for d in datas_odds if d]
+
+          print("\n===== INTERVALO DE DATAS =====")
+          print("Agora UTC:", agora.isoformat())
+
+          if datas_futebol:
+              print(
+                  "Football-data:",
+                  min(datas_futebol),
+                  "até",
+                  max(datas_futebol)
+              )
+
+          if datas_odds:
+              print(
+                  "MoviOdds:",
+                  min(datas_odds),
+                  "até",
+                  max(datas_odds)
+              )
+
+          print("\n===== LIGAS MOVIODDS =====")
+
+          ligas = Counter(
+              j.get("league", "Sem liga")
+              for j in odds
+          )
+
+          for liga, quantidade in ligas.most_common(30):
+              print(liga, ":", quantidade)
+
+          def encontrar_correspondencia(jogo):
               casa = jogo.get("homeTeam", {}).get("name", "")
               fora = jogo.get("awayTeam", {}).get("name", "")
               data = data_utc(jogo.get("utcDate"))
 
-              candidatos = []
+              if not data:
+                  return False
 
-              for odd in jogos_odds:
-                  casa_odd = odd.get("home", "")
-                  fora_odd = odd.get("away", "")
-
-                  score_casa = semelhanca(casa, casa_odd)
-                  score_fora = semelhanca(fora, fora_odd)
-
-                  if score_casa < 0.75 or score_fora < 0.75:
-                      continue
-
+              for odd in odds:
                   data_odd = data_utc(odd.get("kickoff_utc"))
 
-                  if data and data_odd:
-                      diferenca = abs(
-                          (data - data_odd).total_seconds()
-                      ) / 3600
-
-                      if diferenca > 6:
-                          continue
-                  else:
+                  if not data_odd:
                       continue
 
-                  candidatos.append({
-                      "odd": odd,
-                      "score": (score_casa + score_fora) / 2,
-                      "diferenca_horas": diferenca
-                  })
+                  diferenca = abs(
+                      (data - data_odd).total_seconds()
+                  ) / 3600
 
-              candidatos.sort(
-                  key=lambda x: (
-                      x["score"],
-                      -x["diferenca_horas"]
-                  ),
-                  reverse=True
-              )
+                  if diferenca > 6:
+                      continue
 
-              if len(candidatos) == 1:
-                  correspondencias.append(
-                      (jogo, candidatos[0])
+                  score_casa = semelhanca(
+                      casa, odd.get("home", "")
                   )
 
-              elif len(candidatos) > 1:
-                  melhor = candidatos[0]
-                  segundo = candidatos[1]
+                  score_fora = semelhanca(
+                      fora, odd.get("away", "")
+                  )
 
-                  if melhor["score"] - segundo["score"] >= 0.05:
-                      correspondencias.append(
-                          (jogo, melhor)
-                      )
-                  else:
-                      ambiguos.append(jogo)
+                  if score_casa >= 0.75 and score_fora >= 0.75:
+                      return True
 
-              else:
-                  sem_correspondencia.append(jogo)
+              return False
 
-          print("")
-          print("===== RESULTADO DA CORRESPONDÊNCIA =====")
-          print("Jogos Football-data:", len(jogos_futebol))
-          print("Jogos MoviOdds:", len(jogos_odds))
-          print("Correspondências únicas:", len(correspondencias))
-          print("Sem correspondência:", len(sem_correspondencia))
-          print("Correspondências ambíguas:", len(ambiguos))
+          print("\n===== COBERTURA DOS PRÓXIMOS DIAS =====")
 
-          print("\n===== EXEMPLOS DE CORRESPONDÊNCIAS =====")
+          for dias in [7, 14, 30]:
+              limite = agora + timedelta(days=dias)
 
-          for jogo, candidato in correspondencias[:20]:
-              odd = candidato["odd"]
+              futuros = [
+                  j for j in jogos
+                  if data_utc(j.get("utcDate"))
+                  and agora <= data_utc(j.get("utcDate")) <= limite
+              ]
 
-              print(
-                  jogo.get("homeTeam", {}).get("name"),
-                  "-",
-                  jogo.get("awayTeam", {}).get("name"),
-                  "|",
-                  odd.get("home"),
-                  "-",
-                  odd.get("away"),
-                  "|",
-                  "Semelhança:",
-                  round(candidato["score"] * 100, 1),
-                  "%",
-                  "|",
-                  "Diferença horária:",
-                  round(candidato["diferenca_horas"], 2),
-                  "h"
+              encontrados = [
+                  j for j in futuros
+                  if encontrar_correspondencia(j)
+              ]
+
+              percentagem = (
+                  len(encontrados) / len(futuros) * 100
+                  if futuros else 0
               )
 
-          print("\n===== JOGOS SEM CORRESPONDÊNCIA =====")
-
-          for jogo in sem_correspondencia[:15]:
               print(
-                  jogo.get("homeTeam", {}).get("name"),
-                  "-",
-                  jogo.get("awayTeam", {}).get("name"),
-                  "|",
-                  jogo.get("utcDate")
+                  f"Próximos {dias} dias:",
+                  len(encontrados),
+                  "com odds de",
+                  len(futuros),
+                  f"jogos ({percentagem:.1f}%)"
               )
 
-          print("\n===== JOGOS AMBÍGUOS =====")
+              for jogo in futuros[:10]:
+                  casa = jogo.get("homeTeam", {}).get("name")
+                  fora = jogo.get("awayTeam", {}).get("name")
+                  data = jogo.get("utcDate")
 
-          for jogo in ambiguos[:15]:
-              print(
-                  jogo.get("homeTeam", {}).get("name"),
-                  "-",
-                  jogo.get("awayTeam", {}).get("name")
-              )
+                  estado = (
+                      "COM ODDS"
+                      if encontrar_correspondencia(jogo)
+                      else "SEM ODDS"
+                  )
+
+                  print(
+                      "-",
+                      data,
+                      casa,
+                      "-",
+                      fora,
+                      "|",
+                      estado
+                  )
 
           print("\n===== FIM DO DIAGNÓSTICO =====")
           PY
