@@ -341,6 +341,61 @@ jobs:
           print(len(grupos))
           PY
 
+      - name: Diagnóstico de correspondência entre jogos e odds
+        run: |
+          python - <<'PY'
+          import json
+
+          with open("data/matches.json", encoding="utf-8") as f:
+              futebol = json.load(f)
+
+          with open("data/odds.json", encoding="utf-8") as f:
+              moviodds = json.load(f)
+
+          jogos_futebol = futebol.get("matches", [])
+          jogos_odds = moviodds.get("matches", [])
+
+          print("")
+          print("===== DIAGNÓSTICO DE CORRESPONDÊNCIA =====")
+
+          print("\nJOGOS FOOTBALL-DATA")
+          print("Total:", len(jogos_futebol))
+
+          for jogo in jogos_futebol[:3]:
+              print("\nID:", jogo.get("id"))
+              print("Data:", jogo.get("utcDate"))
+              print("Casa:", jogo.get("homeTeam", {}).get("name"))
+              print("Fora:", jogo.get("awayTeam", {}).get("name"))
+              print("Campos disponíveis:", list(jogo.keys()))
+
+          print("\nJOGOS MOVIODDS")
+          print("Total:", len(jogos_odds))
+
+          for jogo in jogos_odds[:3]:
+              print("\nCampos disponíveis:", list(jogo.keys()))
+
+              for campo in [
+                  "id", "event_id", "date", "datetime",
+                  "utcDate", "start_time", "commence_time",
+                  "home", "away", "home_team", "away_team"
+              ]:
+                  if campo in jogo:
+                      print(campo + ":", jogo[campo])
+
+              print("Exemplos de cotações:")
+
+              for cotacao in jogo.get("quotes", [])[:5]:
+                  print({
+                      "group_id": cotacao.get("group_id"),
+                      "n2": cotacao.get("n2"),
+                      "side": cotacao.get("side"),
+                      "line": cotacao.get("line"),
+                      "odds_dec": cotacao.get("odds_dec")
+                  })
+
+          print("\n===== FIM DO DIAGNÓSTICO =====")
+          PY
+
       - name: Guardar dados no repositório
         run: |
           git config user.name "Football Edge Bot"
